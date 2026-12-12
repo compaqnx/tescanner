@@ -4,13 +4,15 @@
  *   GET    /api/session   { authRequired, authenticated, company, maintenance }
  *   POST   /api/session   { code } → session cookie
  *   DELETE /api/session   sign out
- *   POST   /api/report    ScanReport JSON → PDF             (signed in)
+ *   POST   /api/scans     ScanReport JSON → { id } saved in the history, no PDF (signed in)
+ *   POST   /api/report    ScanReport JSON → PDF, history row updated     (signed in)
  *   POST   /api/events    scan / connection outcome          (signed in; feeds the admin log)
  */
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { assess } from '../../shared/health.js';
-import { ScanReportSchema, TransportKindSchema } from '../../shared/report.js';
+import { ScanReportSchema, TransportKindSchema, type ScanReport } from '../../shared/report.js';
 import { SESSION_COOKIE } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
@@ -103,36 +105,69 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
     },
   );
 
+  const parseReport = (request: FastifyRequest, reply: FastifyReply): ScanReport | null => {
+    const parsed = ScanReportSchema.safeParse(request.body);
+    if (parsed.success) return parsed.data;
+    void reply.code(400).send({
+      error: 'invalid report',
+      issues: parsed.error.issues.slice(0, 10).map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+    });
+    return null;
+  };
+  const describe = (report: ScanReport, soh: number | null, verdict: string) => {
+    const vehicle = [report.vehicle.make, report.vehicle.model, report.vehicle.year].filter(Boolean).join(' ') || report.meta.profileId;
+    return `${vehicle}${soh !== null ? `, SOH ${Math.round(soh * 10) / 10}%` : ''} (${verdict})`;
+  };
+
+  app.post(
+    '/api/scans',
+    { preHandler: requireClient, config: { rateLimit: { max: ctx.config.REPORT_RATE_LIMIT, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
+      const report = parseReport(request, reply);
+      if (!report) return reply;
+      const settings = store.settings.get();
+      const fields = codeFields(request);
+      const id = report.meta.scanId ?? randomUUID();
+      const { verdict, sohPct } = assess(report);
+      if (!store.reports.add({ id, report, verdict, ...fields }, settings.reportStorage)) {
+        return reply.code(409).send({ error: 'scan id in use' });
+      }
+      ctx.log(request, {
+        level: 'info',
+        type: 'scan.saved',
+        message: `Scan saved: ${describe(report, sohPct, verdict)}`,
+        data: { reportId: id, profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
+        ...fields,
+      });
+      return { id, storage: settings.reportStorage };
+    },
+  );
+
   app.post(
     '/api/report',
     { preHandler: requireClient, config: { rateLimit: { max: ctx.config.REPORT_RATE_LIMIT, timeWindow: '1 minute' } } },
     async (request, reply) => {
       if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
-      const parsed = ScanReportSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({
-          error: 'invalid report',
-          issues: parsed.error.issues.slice(0, 10).map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
-        });
-      }
-      const report = parsed.data;
+      const report = parseReport(request, reply);
+      if (!report) return reply;
       const settings = store.settings.get();
       const fields = codeFields(request);
       let rendered;
       try {
-        rendered = await renderReportPdf(report, { companyName: settings.companyName || undefined });
+        rendered = await renderReportPdf(report, { id: report.meta.scanId, companyName: settings.companyName || undefined });
       } catch (error) {
         request.log.error({ err: error }, 'report rendering failed');
         ctx.log(request, { level: 'error', type: 'report.failed', message: `PDF rendering failed: ${(error as Error).message}`, ...fields });
         return reply.code(500).send({ error: 'report rendering failed' });
       }
-      const verdict = assess(report).verdict;
+      const { verdict, sohPct } = assess(report);
+      // A scan id owned by another access code: the PDF is still delivered, not stored.
       store.reports.add({ id: rendered.id, report, verdict, ...fields }, settings.reportStorage);
-      const vehicle = [report.vehicle.make, report.vehicle.model, report.vehicle.year].filter(Boolean).join(' ') || report.meta.profileId;
       ctx.log(request, {
         level: 'info',
         type: 'report.created',
-        message: `Report ${vehicle}${report.battery.sohPct !== undefined ? `, SOH ${Math.round(report.battery.sohPct * 10) / 10}%` : ''} (${verdict})`,
+        message: `Report ${describe(report, sohPct, verdict)}`,
         data: { reportId: rendered.id, profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
         ...fields,
       });

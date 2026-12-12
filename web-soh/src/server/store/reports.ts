@@ -1,5 +1,5 @@
 /** History of generated PDF reports, kept according to the "reportStorage" setting. */
-import type { Verdict } from '../../shared/health.js';
+import { assess, type Verdict } from '../../shared/health.js';
 import { ScanReportSchema, type ScanReport } from '../../shared/report.js';
 import type { Db } from './db.js';
 import type { ReportStorage } from './settings.js';
@@ -51,21 +51,53 @@ function fromRow(row: Record<string, unknown>): ReportRecord {
 
 const COLUMNS = 'id, ts, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json IS NOT NULL AS stored';
 
-export class ReportLog {
-  constructor(private readonly db: Db) {}
+/** SOH shown in the history: the car's own value, else the capacity-based estimate. */
+function historySoh(report: ScanReport): number | null {
+  const soh = report.battery.sohPct ?? assess(report).sohPct;
+  return soh === null || soh === undefined ? null : Math.round(soh * 10) / 10;
+}
 
+export class ReportLog {
+  constructor(private readonly db: Db) {
+    this.backfillSoh();
+  }
+
+  /** Rows saved before the estimate was kept: fill the SOH from the stored report. */
+  private backfillSoh(): void {
+    const rows = this.db.prepare('SELECT id, report_json FROM reports WHERE soh IS NULL AND report_json IS NOT NULL').all() as Array<{
+      id: string;
+      report_json: string;
+    }>;
+    const update = this.db.prepare('UPDATE reports SET soh = ? WHERE id = ?');
+    for (const row of rows) {
+      const parsed = ScanReportSchema.safeParse(JSON.parse(row.report_json));
+      const soh = parsed.success ? historySoh(parsed.data) : null;
+      if (soh !== null) update.run(soh, row.id);
+    }
+  }
+
+  /**
+   * Saves a scan, or updates it when the same scan is saved again (operator
+   * added the VIN, PDF downloaded). The first save time is kept, and only the
+   * access code that created the row may update it. Returns false when the id
+   * belongs to another access code.
+   */
   add(
     entry: { id: string; report: ScanReport; verdict: Verdict; codeId: number | null; codeLabel: string | null },
     storage: ReportStorage,
     now = Date.now(),
-  ): void {
-    if (storage === 'off') return;
+  ): boolean {
+    if (storage === 'off') return true;
     const { report } = entry;
     const vin = report.vehicle.vin ? (storage === 'full' ? report.vehicle.vin : `…${report.vehicle.vin.slice(-6)}`) : null;
-    this.db
+    const result = this.db
       .prepare(
-        `INSERT OR REPLACE INTO reports (id, ts, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO reports (id, ts, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET
+           make = excluded.make, model = excluded.model, year = excluded.year, vin = excluded.vin, soh = excluded.soh,
+           verdict = excluded.verdict, locale = excluded.locale, report_json = excluded.report_json
+         WHERE reports.code_id IS excluded.code_id`,
       )
       .run(
         entry.id,
@@ -76,13 +108,14 @@ export class ReportLog {
         report.vehicle.model ?? null,
         report.vehicle.year ?? null,
         vin,
-        report.battery.sohPct ?? null,
+        historySoh(report),
         entry.verdict,
         report.meta.profileId,
         report.meta.adapter.transport,
         report.meta.locale,
         storage === 'full' ? JSON.stringify(report) : null,
       );
+    return Number(result.changes) > 0;
   }
 
   list(query: ReportQuery = {}): { items: ReportRecord[]; total: number } {

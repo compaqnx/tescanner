@@ -114,6 +114,8 @@ export const ro: Record<MessageKey, string> = {
   'results.vehicle': 'Vehicul',
   'results.download': 'Descarcă raportul PDF',
   'results.downloading': 'Se generează raportul…',
+  'results.saved': 'Salvat în istoricul serviciului.',
+  'results.saveFailed': 'Scanarea nu a putut fi salvată în istoricul serviciului. Descărcați PDF-ul pentru a o păstra.',
   'results.downloadFailed': 'Raportul nu a putut fi generat: {message}',
   'results.newScan': 'Scanare nouă',
   'results.notes': 'Note sesiune',

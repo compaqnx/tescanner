@@ -121,11 +121,12 @@ describe('admin area', () => {
 
     const stats = (await app.inject({ method: 'GET', url: '/api/admin/stats?days=7', headers: admin })).json() as { totals: { reports: number; logins: number; scanFailures: number }; verdicts: Record<string, number> };
     expect(stats.totals).toMatchObject({ reports: 2, logins: 1, scanFailures: 1 });
-    expect(Object.values(stats.verdicts).reduce((a, b) => a + b, 0)).toBe(2);
+    // The same scan downloaded twice is one history row.
+    expect(Object.values(stats.verdicts).reduce((a, b) => a + b, 0)).toBe(1);
 
     const csv = await app.inject({ method: 'GET', url: '/api/admin/reports.csv', headers: admin });
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.body.split('\r\n').filter(Boolean)).toHaveLength(3);
+    expect(csv.body.split('\r\n').filter(Boolean)).toHaveLength(2);
     await app.close();
   });
 
@@ -165,5 +166,50 @@ describe('CSV export', () => {
     const csv = reportsToCsv([row]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
     expect(csv).toContain('"Niro, EV"');
+  });
+});
+
+describe('scan history', () => {
+  it('keeps one row per scan: saved on completion, updated by VIN entry and PDF download', async () => {
+    const { applyTeslaSignals } = await import('../src/client/vehicles/tesla');
+    const { emptyReport } = await import('../src/shared/report');
+    const { applyOperatorInput } = await import('../src/shared/operator');
+    const { app, admin } = await setup();
+    await app.inject({ method: 'PUT', url: '/api/admin/settings', headers: admin, payload: { reportStorage: 'full' } });
+    const created = await app.inject({ method: 'POST', url: '/api/admin/codes', headers: admin, payload: { label: 'Other workshop' } });
+    const signIn = async (code: string) => {
+      const res = await app.inject({ method: 'POST', url: '/api/session', headers: json, payload: { code } });
+      return { ...json, cookie: cookieOf(res) };
+    };
+    const client = await signIn('SEED-CODE-2026');
+    const other = await signIn((created.json() as { code: string }).code);
+
+    const scan = emptyReport('en', 'tesla-sx', 'ble');
+    const values = new Map<string, number>([['SX_nominalFullPackEnergy', 63.4], ['SX_packCurrent', 0.4]]);
+    for (let i = 0; i < 84; i++) values.set(`Brick${i}`, i === 50 ? 4.997 : 3.65);
+    for (let i = 1; i <= 28; i++) values.set(`SX_moduleTemp${i}`, 9);
+    applyTeslaSignals('tesla-sx', values, scan);
+    expect(scan.meta.scanId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const saved = await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: scan });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ id: scan.meta.scanId, storage: 'full' });
+
+    const completed = applyOperatorInput(scan, { vin: '5YJSA1E26HF000000' });
+    expect((await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: completed })).statusCode).toBe(200);
+    // Another access code cannot overwrite this scan.
+    expect((await app.inject({ method: 'POST', url: '/api/scans', headers: other, payload: { ...scan, vehicle: {} } })).statusCode).toBe(409);
+    const pdf = await app.inject({ method: 'POST', url: '/api/report', headers: client, payload: completed });
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers['x-report-id']).toBe(scan.meta.scanId);
+
+    const list = (await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { items: ReportRecord[] };
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]).toMatchObject({ id: scan.meta.scanId, vin: '5YJSA1E26HF000000', model: 'Model S', stored: true });
+    expect(list.items[0]!.soh).toBeCloseTo(84.5, 1);
+    const again = await app.inject({ method: 'GET', url: `/api/admin/reports/${scan.meta.scanId}/pdf`, headers: admin });
+    expect(again.statusCode).toBe(200);
+    expect(again.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    await app.close();
   });
 });

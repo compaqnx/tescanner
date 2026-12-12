@@ -98,6 +98,8 @@ export type Counters = z.infer<typeof CountersSchema>;
 export const ScanReportSchema = z.strictObject({
   schemaVersion: z.literal(1),
   meta: z.strictObject({
+    /** Random id given when the scan starts: the server history keeps one row per scan. */
+    scanId: z.uuid().optional(),
     createdAt: z.iso.datetime(),
     locale: z.enum(LOCALES),
     profileId: z.string().regex(/^[a-z0-9-]{1,40}$/),
@@ -128,6 +130,7 @@ export function emptyReport(locale: Locale, profileId: string, transport: Transp
   return {
     schemaVersion: 1,
     meta: {
+      scanId: globalThis.crypto?.randomUUID?.(),
       createdAt: new Date().toISOString(),
       locale,
       profileId,

@@ -35,6 +35,21 @@ export async function logout(): Promise<void> {
   await fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' });
 }
 
+/** Saves the finished scan in the server history (no PDF). Returns the storage mode. */
+export async function saveScan(report: ScanReport): Promise<'off' | 'summary' | 'full'> {
+  const response = await fetch('/api/scans', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(report),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `HTTP ${response.status}`);
+  }
+  return ((await response.json()) as { storage: 'off' | 'summary' | 'full' }).storage;
+}
+
 /** Sends the report, receives the PDF and triggers the download. */
 export async function downloadReportPdf(report: ScanReport): Promise<void> {
   const response = await fetch('/api/report', {

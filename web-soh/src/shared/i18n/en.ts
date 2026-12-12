@@ -112,6 +112,8 @@ export const en = {
   'results.vehicle': 'Vehicle',
   'results.download': 'Download PDF report',
   'results.downloading': 'Generating report…',
+  'results.saved': 'Saved in the service history.',
+  'results.saveFailed': 'This scan could not be saved in the service history. Download the PDF to keep it.',
   'results.downloadFailed': 'The report could not be generated: {message}',
   'results.newScan': 'New scan',
   'results.notes': 'Session notes',

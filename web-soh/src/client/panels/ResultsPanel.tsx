@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { assess, type Verdict } from '../../shared/health';
 import { formatNumber, type MessageKey } from '../../shared/i18n';
 import { buildSections, formatFactorValue } from '../../shared/presentation';
@@ -6,7 +6,7 @@ import { applyOperatorInput, type OperatorInput } from '../../shared/operator';
 import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
 import { checkVin } from '../../shared/vin';
-import { downloadReportPdf } from '../api';
+import { downloadReportPdf, saveScan } from '../api';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
 import { Gauge } from '../components/Gauge';
@@ -32,6 +32,20 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
   const sections = useMemo(() => buildSections(localized, health, locale), [localized, health, locale]);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Every real scan is kept in the history right away, and updated when the
+  // operator completes it; the PDF download updates the same entry.
+  const [saved, setSaved] = useState<'saving' | 'saved' | 'off' | 'failed' | null>(null);
+  useEffect(() => {
+    if (report.meta.adapter.transport === 'simulator') return;
+    let current = true;
+    setSaved('saving');
+    saveScan(report)
+      .then((storage) => current && setSaved(storage === 'off' ? 'off' : 'saved'))
+      .catch(() => current && setSaved('failed'));
+    return () => {
+      current = false;
+    };
+  }, [report]);
 
   const download = async () => {
     setDownloading(true);
@@ -72,6 +86,12 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
         </div>
       </section>
 
+      {saved === 'failed' && (
+        <Banner kind="warn" icon="alert">
+          {t('results.saveFailed')}
+        </Banner>
+      )}
+      {saved === 'saved' && <p className="faint" style={{ margin: 0 }}>{t('results.saved')}</p>}
       {error && (
         <Banner kind="bad" icon="alert">
           {t('results.downloadFailed', { message: error })}
