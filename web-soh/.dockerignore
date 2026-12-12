@@ -3,3 +3,6 @@ dist
 certs
 test/output
 .env
+pdf
+deploy/.env
+data

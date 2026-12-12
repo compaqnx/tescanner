@@ -65,6 +65,8 @@ export function fingerprint(report: ScanReport): string {
 
 export interface RenderOptions {
   companyName?: string;
+  /** Reuse an existing report id (re-download from the history). */
+  id?: string;
 }
 
 export interface RenderedReport {
@@ -80,7 +82,7 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
   const health = assess(report);
   const sections = buildSections(report, health, locale);
   const profile = getProfileInfo(report.meta.profileId);
-  const id = randomUUID();
+  const id = options.id ?? randomUUID();
   const print = fingerprint(report);
   const demo = report.meta.adapter.transport === 'simulator';
 

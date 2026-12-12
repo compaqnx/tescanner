@@ -69,17 +69,22 @@ web-soh/
 │   ├── vehicles/           One driver per car family + registry + standard OBD-II
 │   ├── session/            ScanSession orchestrator (framework-free) + React hook
 │   ├── panels/, components/, app/   UI
+├── src/admin/              Admin web app (/admin): dashboard, codes, reports, log, settings
 ├── src/server/             Report service (Fastify)
-│   ├── app.ts              Routes, CSP/headers, CSRF guard, rate limits, static app
-│   ├── auth.ts             Optional access codes → signed HttpOnly session cookie
+│   ├── app.ts              CSP/headers, CSRF guard, rate limits, static pages, retention timer
+│   ├── routes/client.ts    /api/session, /api/report, /api/events (scanner)
+│   ├── admin/              /api/admin/* routes + the admin account
+│   ├── store/              SQLite (node:sqlite): codes, settings, events, reports, stats
+│   ├── auth.ts             Scoped HMAC session tokens, scrypt password hashing
 │   ├── config.ts           Validated env config (refuses weak security settings)
+│   ├── cli.ts              set-password / status / create-code
 │   └── pdf/                pdfmake document + SVG gauge / cell chart
 └── test/                   ISO-TP, decoding, full scans on the simulator, API + PDF
 ```
 
 Data flow: **adapter → Transport → Elm327 → vehicle driver → ScanReport → (assess) → UI**,
 then **POST /api/report → zod validation → PDF**. Talking to the car happens entirely in
-the browser; the server only renders the report.
+the browser; the server renders the report and keeps only what the admin chose.
 
 Layers depend downward only, so extending is local:
 
@@ -95,18 +100,24 @@ Layers depend downward only, so extending is local:
 - **HTTPS** required in production (Web Bluetooth also requires it). HSTS is sent over HTTPS.
 - **Strict CSP**: `default-src 'self'`, no inline scripts, `frame-ancestors 'none'`,
   `object-src 'none'`; `Permissions-Policy` allows only Bluetooth, Serial and wake lock.
-- **Optional access codes** (`ACCESS_CODES`): exchanged for an HMAC-signed, expiring,
-  `HttpOnly; SameSite=Strict; Secure` cookie. Codes are compared in constant time. Weak
-  settings (short secret / short codes) stop the server at startup.
+- **Access codes**, managed in the admin area: random 60-bit codes shown once and stored only
+  as a SHA-256 digest. A code is exchanged for an HMAC-signed, expiring
+  `HttpOnly; SameSite=Strict; Secure` cookie bound to that code, so revoking or deleting a
+  code (or "sign out all clients") ends its sessions at once. Weak settings stop the server.
+- **Admin area** (`/admin`): one admin password (scrypt), separate admin cookie whose
+  signature is scoped so a client cookie can never act as one, IP lockout after 5 failed
+  attempts, optional IP allow-list (`ADMIN_ALLOW_IPS`), every admin action in the log.
 - **CSRF**: state-changing API calls must be same-origin (`Sec-Fetch-Site`, Origin check).
 - **Input validation**: the whole report is validated with a strict zod schema (unknown
   fields rejected, all numbers bounded, arrays capped, 512 KB body limit).
 - **Rate limits**: 300 req/min per IP overall, 5 login attempts/min, 10 PDFs/min (configurable).
 - **PDF engine sandboxed**: pdfmake may not fetch URLs and may only read the bundled fonts.
-- **Privacy by design**: no database; reports are rendered in memory and streamed back
-  (`Cache-Control: no-store`). Logs contain only a report id and fingerprint, never VINs or
-  measurements, and cookies are redacted from logs. Each PDF carries a report id and a
-  SHA-256 fingerprint of its data.
+- **Privacy controls**: the admin chooses what the server keeps of each report: nothing,
+  a summary (make, model, SOH, verdict, last 6 VIN characters; the default) or the full
+  report (for re-downloading PDFs). Reports and log entries are deleted after the retention
+  period (default 365 days). Scan events sent by the browser carry no VIN or measurements,
+  and cookies are redacted from server logs. Each PDF carries a report id and a SHA-256
+  fingerprint of its data.
 - Demo-mode PDFs are watermarked **DEMO** so simulated data cannot pass as a real report.
 
 ---
@@ -180,13 +191,35 @@ Configuration comes from environment variables or a `.env` file in `web-soh/`; s
 - **Docker**: `docker build -t tescanner-web-soh .` then
   `docker run -p 8787:8787 --env-file .env tescanner-web-soh` (behind a TLS proxy).
 
-To require a login, set for example:
+Minimal production settings:
 
 ```
-ACCESS_CODES=WORKSHOP-2026-A,WORKSHOP-2026-B
 SESSION_SECRET=<48+ random characters>
-COMPANY_NAME=Your Workshop SRL
+DATA_DIR=/var/lib/soh
 ```
+
+`DATA_DIR` holds `soh.db` (access codes, settings, report history, activity log): back it
+up. Then set the admin password and sign in at `/admin` to create access codes, set the
+company name, choose what is kept of each report, and so on:
+
+```powershell
+npm run admin -- set-password
+```
+
+From a build: `node dist/server/server/cli.js set-password`; in Docker:
+`docker exec soh-web node dist/server/server/cli.js set-password`. The same tool has
+`status` and `create-code <label>`. `ACCESS_CODES`, `COMPANY_NAME` and `SESSION_TTL_HOURS`
+only provide first values; after that the admin settings win.
+
+### Admin area
+
+| Page | What it does |
+|---|---|
+| Dashboard | Reports, completed and failed scans, sign-ins, rejected codes, average SOH, activity per day, verdicts, most scanned models, use per access code, system status |
+| Access codes | One code per client (optional expiry date and sign-in limit), a ready-to-send message, edit, revoke/restore, delete, sign out all clients |
+| Reports | Search and filter the report history, export CSV, re-download PDFs (with full storage), delete entries |
+| Activity log | Sign-ins, rejected codes, scans started/completed/failed with adapter and error, connection failures, reports, admin actions; filters, search, auto-refresh |
+| Settings | Company name, access code on/off, client session length, report storage level, retention (+ apply now), maintenance mode with a message, admin password |
 
 ---
 

@@ -4,6 +4,7 @@ import { SimulatedElm327 } from '../obd/simulator/simulatedElm';
 import { TransportError, type Transport } from '../obd/transport/types';
 import { WebBluetoothTransport } from '../obd/transport/webBluetooth';
 import { WebSerialTransport } from '../obd/transport/webSerial';
+import { reportEvent } from '../api';
 import { usePreferences } from '../app/preferences';
 import { Banner, Icon } from '../components/ui';
 import type { Compat } from './PreparePanel';
@@ -33,7 +34,9 @@ export function ConnectPanel({ compat, onConnected, onBack }: Props) {
       onConnected(await open());
     } catch (e) {
       if (!(e instanceof TransportError && e.code === 'cancelled')) {
-        setError(e instanceof Error ? e.message : String(e));
+        const message = e instanceof Error ? e.message : String(e);
+        setError(message);
+        reportEvent({ type: 'connect.failed', message });
       }
     } finally {
       setBusy(false);

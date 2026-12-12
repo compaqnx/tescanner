@@ -18,6 +18,10 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist/client',
+    rollupOptions: {
+      // Two pages: the scanner and the admin area (separate bundles).
+      input: { main: 'index.html', admin: 'admin.html' },
+    },
     emptyOutDir: true,
     sourcemap: false,
   },

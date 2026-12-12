@@ -23,6 +23,7 @@ export const en = {
   'auth.submit': 'Unlock',
   'auth.invalid': 'Invalid access code.',
   'auth.logout': 'Sign out',
+  'app.maintenance': 'The service is paused for maintenance.',
 
   'compat.title': 'Browser check',
   'compat.secure': 'Secure connection (HTTPS)',

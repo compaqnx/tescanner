@@ -1,53 +1,85 @@
 /**
- * Optional access-code gate.
+ * Signed, stateless session tokens and admin password hashing.
  *
- * A valid code is exchanged for a stateless session cookie:
- *   base64url(JSON{exp, nonce}) "." base64url(HMAC-SHA256)
- * HttpOnly, SameSite=Strict, Secure over HTTPS. Codes are compared in
- * constant time on their SHA-256 digests (no length leak).
+ * Token: base64url(JSON payload) "." base64url(HMAC-SHA256(scope + "." + payload))
+ * The scope ("client" / "admin") is part of the signature, so a client token
+ * can never be replayed as an admin token. Cookies are HttpOnly,
+ * SameSite=Strict and Secure over HTTPS.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Config } from './config.js';
+import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 export const SESSION_COOKIE = 'soh_session';
+export const ADMIN_COOKIE = 'soh_admin';
 
-const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+export type Scope = 'client' | 'admin';
 
-export function isValidAccessCode(config: Config, candidate: unknown): boolean {
-  if (typeof candidate !== 'string' || candidate.length === 0 || candidate.length > 200) return false;
-  const given = digest(candidate.trim());
-  // Check every code so timing does not reveal which one matched.
-  let match = false;
-  for (const code of config.accessCodes) {
-    if (timingSafeEqual(given, digest(code))) match = true;
-  }
-  return match;
+export interface TokenPayload {
+  exp: number;
+  /** Client: access-code id (null in open mode). */
+  cid?: number | null;
+  /** Admin: password version; changing the password ends every admin session. */
+  pv?: number;
+  /** Client: sign-out-everyone epoch at issue time. */
+  ep?: number;
 }
 
-function sign(secret: string, data: string): string {
-  return createHmac('sha256', secret).update(data).digest('base64url');
+function sign(secret: string, scope: Scope, data: string): string {
+  return createHmac('sha256', secret).update(`${scope}.${data}`).digest('base64url');
 }
 
-export function issueSession(config: Config, now = Date.now()): { token: string; maxAgeSeconds: number } {
-  const maxAgeSeconds = Math.round(config.SESSION_TTL_HOURS * 3600);
-  const body = Buffer.from(
-    JSON.stringify({ exp: now + maxAgeSeconds * 1000, nonce: randomBytes(12).toString('base64url') }),
-  ).toString('base64url');
-  return { token: `${body}.${sign(config.SESSION_SECRET, body)}`, maxAgeSeconds };
+export function issueToken(secret: string, scope: Scope, payload: Omit<TokenPayload, 'exp'>, ttlSeconds: number, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: now + ttlSeconds * 1000, n: randomBytes(9).toString('base64url') })).toString('base64url');
+  return `${body}.${sign(secret, scope, body)}`;
 }
 
-export function verifySession(config: Config, token: string | undefined, now = Date.now()): boolean {
-  if (!config.authRequired) return true;
-  if (!token || token.length > 500) return false;
-  const [body, signature] = token.split('.');
-  if (!body || !signature) return false;
-  const expected = Buffer.from(sign(config.SESSION_SECRET, body));
+export function readToken(secret: string, scope: Scope, token: string | undefined, now = Date.now()): TokenPayload | null {
+  if (!token || token.length > 600) return null;
+  const [body, signature, extra] = token.split('.');
+  if (!body || !signature || extra !== undefined) return null;
+  const expected = Buffer.from(sign(secret, scope, body));
   const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return false;
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   try {
-    const { exp } = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { exp?: unknown };
-    return typeof exp === 'number' && exp > now;
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TokenPayload;
+    return typeof payload.exp === 'number' && payload.exp > now ? payload : null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+// ------------------------------------------------------------- passwords
+
+const scrypt = (password: string, salt: Buffer, keylen: number, options: ScryptOptions) =>
+  new Promise<Buffer>((resolve, reject) =>
+    scryptCallback(password, salt, keylen, options, (error, key) => (error ? reject(error) : resolve(key))),
+  );
+
+const SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+/** "scrypt$N$r$p$salt$hash" (base64url parts). */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const key = await scrypt(password.normalize('NFKC'), salt, 32, SCRYPT);
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
+export async function verifyPassword(password: unknown, stored: string | null): Promise<boolean> {
+  if (typeof password !== 'string' || password.length === 0 || password.length > 200 || !stored) return false;
+  const [kind, n, r, p, salt, hash] = stored.split('$');
+  if (kind !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'base64url');
+  const key = await scrypt(password.normalize('NFKC'), Buffer.from(salt, 'base64url'), expected.length, {
+    N: Number(n),
+    r: Number(r),
+    p: Number(p),
+    maxmem: SCRYPT.maxmem,
+  });
+  return timingSafeEqual(key, expected);
+}
+
+/** A random, readable password for first-time setup. */
+export function generatePassword(): string {
+  return randomBytes(15).toString('base64url');
+}
+
+export const PASSWORD_MIN_LENGTH = 12;

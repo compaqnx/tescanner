@@ -15,7 +15,8 @@
     "start": "node dist/server/server/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",
-    "cert": "node scripts/gen-cert.mjs"
+    "cert": "node scripts/gen-cert.mjs",
+    "admin": "tsx src/server/cli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

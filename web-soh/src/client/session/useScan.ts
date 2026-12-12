@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProfileId } from '../../shared/profiles';
 import type { Locale } from '../../shared/report';
+import { reportEvent } from '../api';
 import type { Transport } from '../obd/transport/types';
 import { ScanSession, type SessionState } from './scanSession';
 
@@ -14,6 +15,8 @@ export function useScan() {
   const [state, setState] = useState<SessionState | null>(null);
   const [focusLost, setFocusLost] = useState(false);
   const sessionRef = useRef<ScanSession | null>(null);
+  const focusLossCount = useRef(0);
+  const isAway = useRef(false);
   const running = state?.phase === 'running';
 
   const start = useCallback(
@@ -21,7 +24,31 @@ export function useScan() {
       const session = new ScanSession(transport, options);
       sessionRef.current = session;
       setFocusLost(false);
-      session.subscribe(setState);
+      focusLossCount.current = 0;
+      isAway.current = false;
+      const startedAt = Date.now();
+      const base = { transport: transport.kind, adapter: transport.name.slice(0, 80), profile: options.profile };
+      reportEvent({ type: 'scan.started', data: base });
+      let reported = false;
+      session.subscribe((next) => {
+        setState(next);
+        if (reported || next.phase === 'running') return;
+        reported = true;
+        const vehicle = next.report.vehicle;
+        reportEvent({
+          type: next.phase === 'done' ? 'scan.completed' : next.phase === 'stopped' ? 'scan.stopped' : 'scan.failed',
+          message: next.phase === 'error' ? next.error : undefined,
+          data: {
+            ...base,
+            profile: next.report.meta.profileId,
+            make: vehicle.make,
+            model: vehicle.model,
+            durationMs: Math.min(Date.now() - startedAt, 3_600_000),
+            focusLost: focusLossCount.current,
+            steps: next.steps.length,
+          },
+        });
+      });
       void session.run();
     },
     [],
@@ -63,10 +90,17 @@ export function useScan() {
   useEffect(() => {
     if (!running) return;
     const onHide = () => {
-      if (document.visibilityState === 'hidden' || !document.hasFocus()) setFocusLost(true);
+      if (document.visibilityState === 'hidden' || !document.hasFocus()) {
+        if (!isAway.current) focusLossCount.current += 1;
+        isAway.current = true;
+        setFocusLost(true);
+      }
     };
     const onShow = () => {
-      if (document.visibilityState === 'visible' && document.hasFocus()) setFocusLost(false);
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        isAway.current = false;
+        setFocusLost(false);
+      }
     };
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();

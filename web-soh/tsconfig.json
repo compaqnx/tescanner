@@ -15,5 +15,5 @@
     "allowImportingTsExtensions": false,
     "types": ["vite/client", "web-bluetooth", "w3c-web-serial", "node"]
   },
-  "include": ["src/client", "src/shared", "src/server", "test", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src/client", "src/admin", "src/shared", "src/server", "test", "vite.config.ts", "vitest.config.ts"]
 }

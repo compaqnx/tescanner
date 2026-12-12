@@ -5,6 +5,8 @@ export interface SessionInfo {
   authRequired: boolean;
   authenticated: boolean;
   company: string | null;
+  /** Maintenance message: logins and reports are paused. */
+  maintenance?: string | null;
 }
 
 async function json<T>(response: Response): Promise<T> {
@@ -56,4 +58,25 @@ export async function downloadReportPdf(report: ScanReport): Promise<void> {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export type ClientEventType = 'scan.started' | 'scan.completed' | 'scan.failed' | 'scan.stopped' | 'connect.failed';
+
+/**
+ * Tells the service how a scan or connection went (shown in the admin log).
+ * Best effort: never blocks or fails the scan. Sends no VIN or measurements.
+ */
+export function reportEvent(event: {
+  type: ClientEventType;
+  message?: string;
+  data?: { transport?: string; adapter?: string; profile?: string; make?: string; model?: string; durationMs?: number; focusLost?: number; steps?: number };
+}): void {
+  const body = JSON.stringify({ ...event, message: event.message?.slice(0, 300) });
+  void fetch('/api/events', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: true,
+  }).catch(() => undefined);
 }

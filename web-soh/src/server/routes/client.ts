@@ -1,0 +1,149 @@
+/**
+ * Client API (the scanner app).
+ *
+ *   GET    /api/session   { authRequired, authenticated, company, maintenance }
+ *   POST   /api/session   { code } → session cookie
+ *   DELETE /api/session   sign out
+ *   POST   /api/report    ScanReport JSON → PDF             (signed in)
+ *   POST   /api/events    scan / connection outcome          (signed in; feeds the admin log)
+ */
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { assess } from '../../shared/health.js';
+import { ScanReportSchema, TransportKindSchema } from '../../shared/report.js';
+import { SESSION_COOKIE } from '../auth.js';
+import type { Context } from '../context.js';
+import { renderReportPdf } from '../pdf/buildReport.js';
+
+const ClientEventSchema = z.strictObject({
+  type: z.enum(['scan.started', 'scan.completed', 'scan.failed', 'scan.stopped', 'connect.failed']),
+  message: z.string().max(300).optional(),
+  data: z
+    .strictObject({
+      transport: TransportKindSchema.optional(),
+      adapter: z.string().max(80).optional(),
+      profile: z.string().max(40).optional(),
+      make: z.string().max(40).optional(),
+      model: z.string().max(80).optional(),
+      durationMs: z.number().int().min(0).max(36e5).optional(),
+      focusLost: z.number().int().min(0).max(10_000).optional(),
+      steps: z.number().int().min(0).max(1000).optional(),
+    })
+    .optional(),
+});
+
+export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
+  const { store } = ctx;
+  const maintenanceMessage = () => {
+    const settings = store.settings.get();
+    return settings.maintenance ? settings.maintenanceMessage || 'maintenance' : null;
+  };
+  const requireClient = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!ctx.clientSession(request)) return reply.code(401).send({ error: 'authentication required' });
+  };
+  const codeFields = (request: FastifyRequest) => {
+    const code = ctx.clientSession(request)?.code ?? null;
+    return { codeId: code?.id ?? null, codeLabel: code?.label ?? null };
+  };
+
+  app.get('/api/session', async (request) => {
+    const settings = store.settings.get();
+    return {
+      authRequired: settings.requireCode,
+      authenticated: ctx.clientSession(request) !== null,
+      company: settings.companyName || null,
+      maintenance: maintenanceMessage(),
+    };
+  });
+
+  app.post('/api/session', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
+    if (!store.settings.get().requireCode) return { authenticated: true };
+    const code = store.codes.redeem((request.body as { code?: unknown } | null)?.code);
+    if (!code) {
+      ctx.log(request, { level: 'warn', type: 'auth.failed', message: 'Invalid or inactive access code' });
+      return reply.code(401).send({ error: 'invalid access code' });
+    }
+    ctx.startClientSession(reply, code);
+    ctx.log(request, { level: 'info', type: 'auth.login', message: `Signed in with "${code.label}"`, codeId: code.id, codeLabel: code.label });
+    return { authenticated: true };
+  });
+
+  app.delete('/api/session', async (request, reply) => {
+    const fields = codeFields(request);
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    if (fields.codeId) ctx.log(request, { level: 'info', type: 'auth.logout', message: 'Signed out', ...fields });
+    return { authenticated: false };
+  });
+
+  app.post(
+    '/api/events',
+    { preHandler: requireClient, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const parsed = ClientEventSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid event' });
+      const event = parsed.data;
+      const level = event.type === 'scan.failed' || event.type === 'connect.failed' ? 'warn' : 'info';
+      const what = event.data?.make ? ` — ${[event.data.make, event.data.model].filter(Boolean).join(' ')}` : '';
+      const defaults: Record<typeof event.type, string> = {
+        'scan.started': 'Scan started',
+        'scan.completed': 'Scan completed',
+        'scan.failed': 'Scan failed',
+        'scan.stopped': 'Scan stopped by the user',
+        'connect.failed': 'Adapter connection failed',
+      };
+      ctx.log(request, {
+        level,
+        type: event.type,
+        message: `${event.message ? `${defaults[event.type]}: ${event.message}` : defaults[event.type]}${what}`,
+        data: event.data ?? null,
+        ...codeFields(request),
+      });
+      return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    '/api/report',
+    { preHandler: requireClient, config: { rateLimit: { max: ctx.config.REPORT_RATE_LIMIT, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
+      const parsed = ScanReportSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid report',
+          issues: parsed.error.issues.slice(0, 10).map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+        });
+      }
+      const report = parsed.data;
+      const settings = store.settings.get();
+      const fields = codeFields(request);
+      let rendered;
+      try {
+        rendered = await renderReportPdf(report, { companyName: settings.companyName || undefined });
+      } catch (error) {
+        request.log.error({ err: error }, 'report rendering failed');
+        ctx.log(request, { level: 'error', type: 'report.failed', message: `PDF rendering failed: ${(error as Error).message}`, ...fields });
+        return reply.code(500).send({ error: 'report rendering failed' });
+      }
+      const verdict = assess(report).verdict;
+      store.reports.add({ id: rendered.id, report, verdict, ...fields }, settings.reportStorage);
+      const vehicle = [report.vehicle.make, report.vehicle.model, report.vehicle.year].filter(Boolean).join(' ') || report.meta.profileId;
+      ctx.log(request, {
+        level: 'info',
+        type: 'report.created',
+        message: `Report ${vehicle}${report.battery.sohPct !== undefined ? `, SOH ${Math.round(report.battery.sohPct * 10) / 10}%` : ''} (${verdict})`,
+        data: { reportId: rendered.id, profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
+        ...fields,
+      });
+      const vinPart = report.vehicle.vin ? report.vehicle.vin.slice(-6) : report.meta.profileId;
+      const date = report.meta.createdAt.slice(0, 10);
+      return reply
+        .header('Content-Type', 'application/pdf')
+        .header('Content-Disposition', `attachment; filename="battery-report-${vinPart}-${date}.pdf"`)
+        .header('Cache-Control', 'no-store')
+        .header('X-Report-Id', rendered.id)
+        .send(rendered.pdf);
+    },
+  );
+}

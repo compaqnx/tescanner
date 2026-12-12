@@ -1,15 +1,14 @@
 /**
- * The report service.
+ * The web service: the scanner app, its report API and the admin area.
  *
- *   GET    /api/health    liveness
- *   GET    /api/session   { authRequired, authenticated, company }
- *   POST   /api/session   { code } → session cookie        (when access codes are configured)
- *   DELETE /api/session   sign out
- *   POST   /api/report    ScanReport JSON → PDF            (authenticated)
- *   *                     the built web app (dist/client)
+ *   GET  /api/health      liveness
+ *   /api/session, /api/report, /api/events    client API     (routes/client.ts)
+ *   /api/admin/*                              admin API      (admin/routes.ts)
+ *   /admin                                    admin web app  (dist/client/admin.html)
+ *   *                                         scanner web app (dist/client/index.html)
  *
- * Privacy by design: reports are rendered in memory and streamed back; the
- * server stores no scan data (VINs can be personal data under GDPR).
+ * State lives in one SQLite file (DATA_DIR/soh.db): access codes, settings,
+ * the event log and the report history (whose detail the admin chooses).
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -17,16 +16,19 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { ScanReportSchema } from '../shared/report.js';
-import { issueSession, isValidAccessCode, SESSION_COOKIE, verifySession } from './auth.js';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { adminAccount } from './admin/account.js';
+import { registerAdminRoutes } from './admin/routes.js';
 import type { Config } from './config.js';
-import { renderReportPdf } from './pdf/buildReport.js';
+import { createContext } from './context.js';
+import { registerClientRoutes } from './routes/client.js';
+import { Store } from './store/index.js';
 
 const PERMISSIONS_POLICY =
   'bluetooth=(self), serial=(self), screen-wake-lock=(self), usb=(), camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()';
+const HOUR = 3_600_000;
 
-export async function buildApp(config: Config, options: { logger?: boolean } = {}): Promise<FastifyInstance> {
+export async function buildApp(config: Config, options: { logger?: boolean; store?: Store } = {}): Promise<FastifyInstance> {
   const base = {
     logger: options.logger === false ? false : { redact: ['req.headers.cookie', 'res.headers["set-cookie"]'] },
     trustProxy: config.TRUST_PROXY === 'true',
@@ -34,6 +36,28 @@ export async function buildApp(config: Config, options: { logger?: boolean } = {
   };
   // One instance type for both: the HTTPS variant only differs in the listener.
   const app = (config.tls ? Fastify({ ...base, https: { cert: config.tls.cert, key: config.tls.key } }) : Fastify(base)) as unknown as FastifyInstance;
+
+  const store = options.store ?? Store.open(config.DATA_DIR, config.defaults);
+  store.codes.seed(config.accessCodes);
+  if (config.ADMIN_PASSWORD && !adminAccount.isConfigured(store)) await adminAccount.setPassword(store, config.ADMIN_PASSWORD);
+  const ctx = createContext(config, store);
+
+  // Retention: hourly clean-up of old reports and log entries.
+  const purge = () => {
+    try {
+      const removed = store.purge();
+      if (removed.reports + removed.events > 0) app.log.info(removed, 'retention purge');
+    } catch (error) {
+      app.log.error({ err: error }, 'retention purge failed');
+    }
+  };
+  purge();
+  const timer = setInterval(purge, HOUR);
+  timer.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    if (!options.store) store.close();
+  });
 
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -85,89 +109,33 @@ export async function buildApp(config: Config, options: { logger?: boolean } = {
     }
   });
 
-  const authenticated = (request: FastifyRequest) => verifySession(config, request.cookies[SESSION_COOKIE]);
-  const requireAuth = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!authenticated(request)) return reply.code(401).send({ error: 'authentication required' });
-  };
-
   app.get('/api/health', async () => ({ ok: true }));
+  registerClientRoutes(app, ctx);
+  await registerAdminRoutes(app, ctx);
 
-  app.get('/api/session', async (request) => ({
-    authRequired: config.authRequired,
-    authenticated: authenticated(request),
-    company: config.COMPANY_NAME || null,
-  }));
-
-  app.post(
-    '/api/session',
-    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
-    async (request, reply) => {
-      if (!config.authRequired) return { authenticated: true };
-      const code = (request.body as { code?: unknown } | null)?.code;
-      if (!isValidAccessCode(config, code)) {
-        request.log.warn({ ip: request.ip }, 'invalid access code');
-        return reply.code(401).send({ error: 'invalid access code' });
-      }
-      const { token, maxAgeSeconds } = issueSession(config);
-      reply.setCookie(SESSION_COOKIE, token, {
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: config.secureCookies,
-        path: '/',
-        maxAge: maxAgeSeconds,
-      });
-      return { authenticated: true };
-    },
-  );
-
-  app.delete('/api/session', async (_request, reply) => {
-    reply.clearCookie(SESSION_COOKIE, { path: '/' });
-    return { authenticated: false };
-  });
-
-  app.post(
-    '/api/report',
-    { preHandler: requireAuth, config: { rateLimit: { max: config.REPORT_RATE_LIMIT, timeWindow: '1 minute' } } },
-    async (request, reply) => {
-      const parsed = ScanReportSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.code(400).send({
-          error: 'invalid report',
-          issues: parsed.error.issues.slice(0, 10).map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
-        });
-      }
-      const report = parsed.data;
-      const rendered = await renderReportPdf(report, { companyName: config.COMPANY_NAME || undefined });
-      // Log the report id and fingerprint only — never the VIN or measurements.
-      request.log.info({ reportId: rendered.id, fingerprint: rendered.fingerprint, profile: report.meta.profileId }, 'report rendered');
-      const vinPart = report.vehicle.vin ? report.vehicle.vin.slice(-6) : report.meta.profileId;
-      const date = report.meta.createdAt.slice(0, 10);
-      return reply
-        .header('Content-Type', 'application/pdf')
-        .header('Content-Disposition', `attachment; filename="battery-report-${vinPart}-${date}.pdf"`)
-        .header('Cache-Control', 'no-store')
-        .header('X-Report-Id', rendered.id)
-        .send(rendered.pdf);
-    },
-  );
-
-  // The built single-page app.
+  // The built web apps.
   const staticDir = path.resolve(process.env.STATIC_DIR ?? path.join(process.cwd(), 'dist', 'client'));
   if (existsSync(path.join(staticDir, 'index.html'))) {
     await app.register(fastifyStatic, {
       root: staticDir,
       index: 'index.html',
       cacheControl: false,
-      // Hashed bundles never change; everything else (index.html) must be
+      // Hashed bundles never change; everything else (the HTML) must be
       // revalidated, or browsers keep loading a deleted bundle after an update.
       setHeaders: (res, filePath) => {
         const hashed = filePath.includes(`${path.sep}assets${path.sep}`);
         res.header('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
       },
     });
+    const hasAdmin = existsSync(path.join(staticDir, 'admin.html'));
     app.setNotFoundHandler((request, reply) => {
-      if (request.method === 'GET' && !request.url.startsWith('/api/')) return reply.sendFile('index.html');
-      return reply.code(404).send({ error: 'not found' });
+      if (request.method !== 'GET' || request.url.startsWith('/api/')) return reply.code(404).send({ error: 'not found' });
+      const isAdminPage = request.url === '/admin' || request.url.startsWith('/admin/') || request.url.startsWith('/admin?');
+      if (isAdminPage && hasAdmin) {
+        if (config.adminAllowIps.length > 0 && !config.adminAllowIps.includes(request.ip)) return reply.code(404).send({ error: 'not found' });
+        return reply.sendFile('admin.html');
+      }
+      return reply.sendFile('index.html');
     });
   } else {
     app.log.info(`No built client at ${staticDir} — API only (use "npm run dev" for the UI).`);

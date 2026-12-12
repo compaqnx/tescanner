@@ -3,7 +3,7 @@ import type { MessageKey } from '../../shared/i18n';
 import type { ProfileId } from '../../shared/profiles';
 import { getSession, logout, type SessionInfo } from '../api';
 import { Header } from '../components/Header';
-import { Icon } from '../components/ui';
+import { Banner, Icon } from '../components/ui';
 import type { Transport } from '../obd/transport/types';
 import { AuthGate } from '../panels/AuthGate';
 import { ConnectPanel } from '../panels/ConnectPanel';
@@ -47,10 +47,16 @@ export function App() {
   }, [step]);
 
   if (!session) return null;
+  const maintenance = session.maintenance ? (
+    <Banner kind="warn" icon="alert" title={t('app.maintenance')}>
+      {session.maintenance === 'maintenance' ? '' : session.maintenance}
+    </Banner>
+  ) : null;
   if (session.authRequired && !session.authenticated) {
     return (
       <div className="app">
         <Header company={session.company} />
+        {maintenance}
         <AuthGate onAuthenticated={() => setSession({ ...session, authenticated: true })} />
       </div>
     );
@@ -73,6 +79,7 @@ export function App() {
   return (
     <div className="app">
       <Header company={session.company} onLogout={signOut} />
+      {maintenance}
 
       {step === 'prepare' && (
         <div className="hero">

@@ -25,6 +25,7 @@ export const ro: Record<MessageKey, string> = {
   'auth.submit': 'Deblochează',
   'auth.invalid': 'Cod de acces invalid.',
   'auth.logout': 'Deconectare',
+  'app.maintenance': 'Serviciul este suspendat pentru mentenanță.',
 
   'compat.title': 'Verificare browser',
   'compat.secure': 'Conexiune securizată (HTTPS)',
