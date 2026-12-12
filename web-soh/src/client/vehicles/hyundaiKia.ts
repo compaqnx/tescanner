@@ -6,6 +6,11 @@
  * cross-checked between EVNotiPi (kona_ev.py), JejuSoul OBD-PIDs-for-HKMC-EVs
  * (Torque CSVs) and OVMS (vehicle_kianiroev, vehicle_hyundai_ioniq5).
  * Where sources disagree the majority / most plausible reading is used and noted.
+ *
+ * Older packs (Ioniq 28 kWh, Soul EV 27/30 kWh) answer only KWP service 0x21
+ * ("2101" → "61 01 …"): the data is the same, one header byte shorter, so the
+ * reply is padded by one byte and decoded with the same offsets (OVMS
+ * vehicle_hyundai_ioniqvfl, JejuSoul Ioniq 28 / Soul EV PIDs).
  */
 import type { BatteryInfo, Counters } from '../../shared/report';
 import { ObdError, type EcuAddress } from '../obd/elm327';
@@ -78,11 +83,15 @@ export interface Decoded0105 {
 /** PID 0x0105: SOH, deterioration, displayed SOC. */
 export function decode0105(payload: Uint8Array): Decoded0105 {
   const b = new Bytes(payload);
-  const soh = scale(b.u16(28), 0.1);
+  // Bytes 28-29: "State of Health" on Kona/Ioniq, "Maximum Deterioration" on
+  // Soul EV: the best cell's figure; bytes 31-32 are the worst cell's.
+  const raw = scale(b.u16(28), 0.1);
+  const soh = raw !== undefined && raw >= 50 && raw <= 110 ? raw : undefined;
   return {
     battery: {
-      sohPct: soh !== undefined && soh > 0 && soh <= 110 ? soh : undefined,
-      sohSource: soh !== undefined && soh > 0 && soh <= 110 ? 'bms' : undefined,
+      sohPct: soh,
+      sohSource: soh !== undefined ? 'bms' : undefined,
+      deteriorationMaxPct: soh,
       deteriorationMaxCellNo: b.u8(30) || undefined,
       deteriorationMinPct: scale(b.u16(31), 0.1),
       deteriorationMinCellNo: b.u8(33) || undefined,
@@ -92,17 +101,25 @@ export function decode0105(payload: Uint8Array): Decoded0105 {
   };
 }
 
-/** Original capacity by number of cells in series, where unambiguous. */
-const CAPACITY_BY_CELLS: Record<number, number> = { 98: 64, 144: 58, 180: 72.6, 192: 77.4 };
+/** Cells per page; a page that does not answer keeps its place with zeros (= not available). */
+const CELLS_PER_PAGE = 32;
 
 const KIA_WMI = ['KNA', 'KNC', 'KND', 'KNE', 'U5Y', 'U6Y', '5XY'];
 
-async function optional(ctx: ScanContext, pid: string): Promise<Uint8Array | undefined> {
+/** UDS "22 01 xx", or KWP "21 xx" padded to the UDS offsets on older packs. */
+async function readPid(ctx: ScanContext, kwp: boolean, did: number): Promise<Uint8Array> {
+  const hex = did.toString(16).toUpperCase().padStart(2, '0');
+  if (!kwp) return ctx.elm.request(BMS, `2201${hex}`);
+  const reply = await ctx.elm.request(BMS, `21${hex}`);
+  return Uint8Array.of(0x62, ...reply);
+}
+
+async function optional(ctx: ScanContext, pid: string | (() => Promise<Uint8Array>)): Promise<Uint8Array | undefined> {
   try {
-    return await ctx.elm.request(BMS, pid);
+    return typeof pid === 'string' ? await ctx.elm.request(BMS, pid) : await pid();
   } catch (error) {
     if (error instanceof ObdError && (error.code === 'aborted' || error.code === 'disconnected')) throw error;
-    ctx.log(`${pid}: ${(error as Error).message}`);
+    ctx.log(`${typeof pid === 'string' ? pid : 'BMS'}: ${(error as Error).message}`);
     return undefined;
   }
 }
@@ -129,48 +146,68 @@ export const hyundaiKiaDriver: VehicleDriver = {
     await readStandardObd(ctx);
 
     ctx.step('battery');
-    const p0101 = await ctx.elm.request(BMS, '220101');
+    let kwp = false;
+    let p0101: Uint8Array;
+    try {
+      p0101 = await readPid(ctx, false, 0x01);
+    } catch (error) {
+      if (error instanceof ObdError && (error.code === 'aborted' || error.code === 'disconnected')) throw error;
+      ctx.log(`220101: ${(error as Error).message}; trying KWP 2101 (Ioniq 28 kWh, Soul EV).`);
+      kwp = true;
+      p0101 = await readPid(ctx, true, 0x01);
+    }
     const d0101 = decode0101(p0101);
     assignDefined(report.battery, d0101.battery);
     assignDefined(report.counters, d0101.counters);
     report.moduleTempsC = d0101.moduleTempsC;
     ctx.update();
 
-    const p0105 = await optional(ctx, '220105');
+    const p0105 = await optional(ctx, () => readPid(ctx, kwp, 0x05));
     const d0105 = p0105 ? decode0105(p0105) : undefined;
     if (d0105) assignDefined(report.battery, d0105.battery);
     ctx.update();
 
     ctx.step('cells');
+    // Cell numbers must not shift when a page is lost: zeros keep its place.
     const cells: number[] = [];
-    for (const pid of ['220102', '220103', '220104']) {
-      const page = await optional(ctx, pid);
-      if (page) cells.push(...decodeCellPage(page));
-      report.cellVoltages = cells.filter((v) => v > 0);
+    let missingPages = 0;
+    const addPage = (page: Uint8Array | undefined) => {
+      const decoded = page ? decodeCellPage(page) : [];
+      if (decoded.length === 0) missingPages += 1;
+      cells.push(...decoded, ...new Array<number>(Math.max(0, CELLS_PER_PAGE - decoded.length)).fill(0));
+    };
+    const publish = () => {
+      const trimmed = [...cells];
+      while (trimmed.length && trimmed[trimmed.length - 1] === 0) trimmed.pop();
+      report.cellVoltages = trimmed;
+    };
+    for (const did of [0x02, 0x03, 0x04]) {
+      addPage(await optional(ctx, () => readPid(ctx, kwp, did)));
+      publish();
       ctx.update();
     }
     // E-GMP packs (Ioniq 5/6, EV6, GV60) have up to 192 cells on three more pages.
-    const egmp = await optional(ctx, '22010A');
+    const egmp = kwp ? undefined : await optional(ctx, '22010A');
     if (egmp) {
-      cells.push(...decodeCellPage(egmp));
-      for (const pid of ['22010B', '22010C']) {
-        const page = await optional(ctx, pid);
-        if (page) cells.push(...decodeCellPage(page));
-      }
-    } else if (d0105) {
+      addPage(egmp);
+      for (const pid of ['22010B', '22010C']) addPage(await optional(ctx, pid));
+    } else if (d0105?.extraCells.length) {
+      // Cells 97 and 98 (Kona / Niro 64 kWh) follow cell 96.
+      cells.length = 3 * CELLS_PER_PAGE;
       cells.push(...d0105.extraCells);
     }
-    report.cellVoltages = cells.filter((v) => v > 0);
+    publish();
     report.vehicle.chemistry = 'NMC (Li-ion)';
-    const series = report.cellVoltages.length;
+    const read = report.cellVoltages.filter((v) => v > 0).length;
+    if (missingPages > 0 && read > 0) report.battery.cellCountExpected = report.cellVoltages.length;
+    // The original capacity is not inferred from the cell count: the same count
+    // covers several packs (144 cells = 58 or 63 kWh, 192 = 77.4 or 84 kWh).
+    // The BMS reports SOH itself; the operator's choice only feeds the cycle count.
     if (ctx.options.userCapacityKwh) {
       report.vehicle.nominalCapacityKwh = ctx.options.userCapacityKwh;
       report.vehicle.nominalCapacitySource = 'user';
-    } else if (CAPACITY_BY_CELLS[series]) {
-      report.vehicle.nominalCapacityKwh = CAPACITY_BY_CELLS[series];
-      report.vehicle.nominalCapacitySource = 'profile';
     }
-    ctx.log(`${series} cells read.`);
+    ctx.log(`${read} cells read${missingPages ? ` (${missingPages} page(s) not available)` : ''}.`);
     ctx.update();
 
     ctx.step('dtc');

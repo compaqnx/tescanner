@@ -31,6 +31,8 @@ export function decode2101(payload: Uint8Array): Decoded2101 {
   const dataLength = payload.length - 2;
   const generation: LeafGeneration | null =
     dataLength === 39 ? '24' : dataLength === 41 ? '30' : dataLength >= 51 ? 'ze1' : null;
+  // Unknown reply length: the offsets are unknown too, so nothing is guessed.
+  if (generation === null) return { generation, battery: {} };
   if (generation === 'ze1') {
     const hx = b.u16(30);
     const ah = b.u24(37);
@@ -109,6 +111,21 @@ export function decodeLeafFrame(frame: CanFrame, battery: Partial<BatteryInfo>, 
 const NEW_PACK_AH: Record<string, number> = { '24': 66.2, '30': 79, '40': 115, '62': 176 };
 const NOMINAL_KWH: Record<string, number> = { '24': 24, '30': 30, '40': 40, '62': 62 };
 
+/**
+ * ZE1 40 vs 62 kWh. With the BMS SOH, the capacity when new (Ah / SOH) is
+ * matched to the nearer pack; without it, 122 Ah separates them (a 40 kWh pack
+ * stays below ~121 Ah, a 62 kWh pack at 70 % still has ~123 Ah). A plain
+ * "> 140 Ah" test classed a 62 kWh pack below 80 % as 40 kWh.
+ */
+export function ze1PackClass(capacityAh?: number, sohPct?: number): '40' | '62' {
+  if (!capacityAh) return '40';
+  if (sohPct && sohPct >= 30) {
+    const newAh = capacityAh / (sohPct / 100);
+    return Math.abs(newAh - NEW_PACK_AH['62']!) < Math.abs(newAh - NEW_PACK_AH['40']!) ? '62' : '40';
+  }
+  return capacityAh > 122 ? '62' : '40';
+}
+
 async function optional(ctx: ScanContext, ecu: EcuAddress, request: string): Promise<Uint8Array | undefined> {
   try {
     return await ctx.elm.request(ecu, request, 5000);
@@ -138,17 +155,16 @@ export const nissanLeafDriver: VehicleDriver = {
     ctx.step('battery');
     const g1 = decode2101(await ctx.elm.request(LBC, '2101', 5000));
     assignDefined(report.battery, g1.battery);
-    // Pack class: 24/30 kWh from the reply length; ZE1 40 vs 62 kWh from capacity.
-    const packClass =
-      g1.generation === 'ze1' ? ((g1.battery.capacityAh ?? 0) > 140 ? '62' : '40') : g1.generation ?? undefined;
     if (g1.generation === 'ze1') {
       const p = await optional(ctx, LBC, '2161');
       const soh = p ? new Bytes(p).u16(4) : undefined;
-      if (soh !== undefined && soh > 0 && soh <= 11000) {
+      if (soh !== undefined && soh >= 3000 && soh <= 11000) {
         report.battery.sohPct = soh / 100;
         report.battery.sohSource = 'bms';
       }
     }
+    const packClass = g1.generation === 'ze1' ? ze1PackClass(report.battery.capacityAh, report.battery.sohPct) : g1.generation ?? undefined;
+    if (g1.generation === null) ctx.note('Unknown Leaf battery controller reply: Hx and Ah were not decoded.');
     const temps = await optional(ctx, LBC, '2104');
     if (temps) {
       report.moduleTempsC = decode2104(temps);
@@ -197,10 +213,15 @@ export const nissanLeafDriver: VehicleDriver = {
       report.vehicle.nominalCapacityKwh = NOMINAL_KWH[packClass];
       report.vehicle.nominalCapacitySource = 'profile';
     }
-    if (report.battery.sohPct === undefined && report.battery.capacityAh && packClass) {
-      report.battery.sohPct = Math.min(110, (report.battery.capacityAh / NEW_PACK_AH[packClass]) * 100);
+    const ahSoh = report.battery.capacityAh && packClass ? (report.battery.capacityAh / NEW_PACK_AH[packClass]) * 100 : undefined;
+    if (report.battery.sohPct === undefined && ahSoh !== undefined) {
+      report.battery.sohPct = Math.min(110, ahSoh);
       report.battery.sohSource = 'capacity';
-      ctx.note(`SOH computed from capacity: ${report.battery.capacityAh.toFixed(2)} Ah of ${NEW_PACK_AH[packClass]} Ah when new.`);
+      ctx.note(`SOH computed from capacity: ${report.battery.capacityAh!.toFixed(2)} Ah of ${NEW_PACK_AH[packClass!]} Ah when new.`);
+    } else if (report.battery.sohPct !== undefined && ahSoh !== undefined && Math.abs(report.battery.sohPct - ahSoh) > 10) {
+      ctx.note(
+        `The BMS SOH (${report.battery.sohPct.toFixed(1)} %) and the capacity-based SOH (${ahSoh.toFixed(1)} %) differ by more than 10 points: treat the result with caution and check the pack size.`,
+      );
     }
 
     ctx.step('dtc');

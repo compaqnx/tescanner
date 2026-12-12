@@ -124,7 +124,7 @@ export const en = {
   'results.vin.format': 'A VIN has 17 letters and digits (no I, O or Q).',
   'results.vin.checkDigit': 'The check digit does not match: check the VIN for typos.',
   'results.capacity': 'Original battery size',
-  'results.capacity.hint': 'Needed to calculate SOH. Check the badge, the registration document or the original order.',
+  'results.capacity.hint': 'Needed to calculate SOH (or the cycle count). Check the badge, the registration document or the original order.',
   'results.apply': 'Apply',
   'results.chargingNote': 'Measured while charging: cell voltages and balance differ from values at rest.',
   'results.experimental':
@@ -144,6 +144,7 @@ export const en = {
   'verdict.unknown.desc': 'The car did not report enough data to estimate battery health.',
   'verdict.reason.uneven': 'Lowered one level: cells are ageing unevenly.',
   'verdict.reason.noReference': 'The car reports its current capacity but not its original one: select the original battery size below to calculate SOH.',
+  'verdict.reason.implausible': 'The health value read from this car is outside the plausible range, so no rating is given. Check the original battery size, or scan again.',
   'verdict.reason.safety': 'A high-voltage safety check failed.',
 
   'factor.capacity': 'Capacity retention',

@@ -102,7 +102,13 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
           {t('results.chargingNote')}
         </Banner>
       )}
-      <CompleteReport scanned={scanned} needsCapacity={health.verdictReason === 'verdict.reason.noReference' || operator.capacityKwh !== undefined} onApply={setOperator} />
+      <CompleteReport scanned={scanned} needsCapacity={
+          health.verdictReason === 'verdict.reason.noReference' ||
+          (health.verdictReason === 'verdict.reason.implausible' && report.battery.nominalFullKwh !== undefined) ||
+          // SOH from the BMS, but no original size: needed for the cycle count.
+          (health.referenceKwh === null && report.counters.chargedKwh !== undefined) ||
+          operator.capacityKwh !== undefined
+        } onApply={setOperator} />
       {report.meta.experimental && (
         <Banner kind="info" icon="info">
           {t('results.experimental')}

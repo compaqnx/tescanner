@@ -255,6 +255,9 @@ CM_ SG_ 770 SX_socMin "VERIFY: some sources label bits 0-9 as UI SoC. On a 2018 
 CM_ SG_ 770 SX_socBms "BMS SoC including the bottom buffer (= nominal remaining / nominal full). Not the SoC the car displays: see BO_ 898.";
 CM_ SG_ 1778 SX_brickMux "0-23: four brick voltages each (96 bricks); 24-31: four module temperatures each (32 sensors).";
 
+VAL_ 898 SX_nominalFullPackEnergy 2047 "SNA" ;
+VAL_ 898 SX_nominalEnergyRemaining 2047 "SNA" ;
+VAL_ 898 SX_energyBuffer 255 "SNA" ;
 VAL_ 792 SX_outsideTemp 255 "SNA" 254 "SNA" 253 "SNA" ;
 VAL_ 792 SX_outsideTempFiltered 255 "SNA" 254 "SNA" 253 "SNA" ;
 VAL_ 792 SX_insideTemp 255 "SNA" 254 "SNA" 253 "SNA" ;

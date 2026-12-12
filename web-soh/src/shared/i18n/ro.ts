@@ -126,7 +126,7 @@ export const ro: Record<MessageKey, string> = {
   'results.vin.format': 'Un VIN are 17 litere și cifre (fără I, O sau Q).',
   'results.vin.checkDigit': 'Cifra de control nu se potrivește: verifică VIN-ul pentru greșeli de tastare.',
   'results.capacity': 'Capacitatea originală a bateriei',
-  'results.capacity.hint': 'Necesară pentru calculul SOH. Verifică emblema, certificatul de înmatriculare sau comanda originală.',
+  'results.capacity.hint': 'Necesară pentru calculul SOH (sau al numărului de cicluri). Verifică emblema, certificatul de înmatriculare sau comanda originală.',
   'results.apply': 'Aplică',
   'results.chargingNote': 'Măsurat în timpul încărcării: tensiunile și echilibrul celulelor diferă de valorile în repaus.',
   'results.experimental':
@@ -146,6 +146,7 @@ export const ro: Record<MessageKey, string> = {
   'verdict.unknown.desc': 'Mașina nu a raportat suficiente date pentru a estima starea bateriei.',
   'verdict.reason.uneven': 'Coborât un nivel: celulele îmbătrânesc inegal.',
   'verdict.reason.noReference': 'Mașina raportează capacitatea actuală, dar nu și pe cea originală: selectează mai jos capacitatea originală a bateriei pentru a calcula SOH.',
+  'verdict.reason.implausible': 'Valoarea de sănătate citită de la această mașină este în afara intervalului plauzibil, deci nu se acordă un calificativ. Verificați capacitatea originală a bateriei sau scanați din nou.',
   'verdict.reason.safety': 'O verificare de siguranță de înaltă tensiune a eșuat.',
 
   'factor.capacity': 'Capacitate păstrată',

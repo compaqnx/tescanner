@@ -153,8 +153,13 @@ export function applyTeslaSignals(
     set(counters, 'dischargedKwh', v('TotalDischargeKWh3D2'));
     set(counters, 'acChargedKwh', v('BMS_acChargerKwhTotal'));
     set(counters, 'dcChargedKwh', v('BMS_dcChargerKwhTotal'));
+    // Beginning-of-life energy is a fixed value per pack class (owners report
+    // the same label on different packs): used only when plausible, and the
+    // operator's choice wins.
     const bol = v('BattBeginningOfLifeEnergy292');
-    if (bol && bol > 0) {
+    const full = v('BMS_nominalFullPackEnergy');
+    const bolPlausible = bol !== undefined && bol >= 45 && bol <= 102 && (full === undefined || (full / bol >= 0.6 && full / bol <= 1.06));
+    if (bolPlausible && !userCapacityKwh) {
       vehicle.nominalCapacityKwh = bol;
       vehicle.nominalCapacitySource = 'car';
     }
@@ -200,7 +205,14 @@ export function applyTeslaSignals(
     battery.charging = battery.packCurrentA < CHARGING_CURRENT_A ? 'charging' : 'idle';
   }
 
-  if (userCapacityKwh && vehicle.nominalCapacitySource !== 'car') {
+  // Nominal full pack must be a plausible pack size and hold at least what remains.
+  if (battery.nominalFullKwh !== undefined) {
+    const full = battery.nominalFullKwh;
+    const remaining = battery.energyRemainingKwh;
+    if (full < 35 || full > 105 || (remaining !== undefined && remaining > full + 0.5)) delete battery.nominalFullKwh;
+  }
+
+  if (userCapacityKwh) {
     vehicle.nominalCapacityKwh = userCapacityKwh;
     vehicle.nominalCapacitySource = 'user';
   }

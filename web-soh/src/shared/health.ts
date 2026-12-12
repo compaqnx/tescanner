@@ -92,6 +92,13 @@ function downgrade(verdict: Verdict): Verdict {
   return i >= 0 && i < ORDER.length - 1 ? ORDER[i + 1] : verdict;
 }
 
+/** BMS-reported SOH outside this range is treated as a decoding error. */
+const SOH_MIN = 30;
+const SOH_MAX = 115;
+/** Current / original capacity outside this range means a wrong reference (or value). */
+const CAPACITY_RATIO_MIN = 50;
+const CAPACITY_RATIO_MAX = 110;
+
 /** Score 0..100 → state. */
 function stateOf(score: number): FactorState {
   return score >= 80 ? 'good' : score >= 55 ? 'watch' : 'bad';
@@ -103,14 +110,23 @@ export function assess(report: ScanReport): Assessment {
 
   // 1. SOH and capacity retention.
   const referenceKwh = vehicle.nominalCapacityKwh ?? null;
+  // Values outside the plausible range point to a decoding or reference
+  // error rather than a battery that bad (or that good): no rating then.
+  // Readings slightly above 100 % (new packs, BMS rounding) count as 100 %.
   let sohPct: number | null = null;
   let sohSource: SohSource | null = null;
+  let implausible = false;
   if (battery.sohPct !== undefined) {
-    sohPct = battery.sohPct;
-    sohSource = battery.sohSource ?? 'bms';
+    if (battery.sohPct >= SOH_MIN && battery.sohPct <= SOH_MAX) {
+      sohPct = Math.min(100, battery.sohPct);
+      sohSource = battery.sohSource ?? 'bms';
+    } else implausible = true;
   } else if (battery.nominalFullKwh !== undefined && referenceKwh) {
-    sohPct = Math.min(110, (battery.nominalFullKwh / referenceKwh) * 100);
-    sohSource = 'capacity';
+    const ratio = (battery.nominalFullKwh / referenceKwh) * 100;
+    if (ratio >= CAPACITY_RATIO_MIN && ratio <= CAPACITY_RATIO_MAX) {
+      sohPct = Math.min(100, ratio);
+      sohSource = 'capacity';
+    } else implausible = true;
   }
   if (sohPct !== null) {
     factors.push({
@@ -184,11 +200,12 @@ export function assess(report: ScanReport): Assessment {
   }
 
   // 7. Usage: equivalent full cycles (context only).
+  //    AC + DC when both are known: the total-charged counter also counts
+  //    regenerative braking, which overstates cycles by 10-25 %.
   const charged =
-    counters.chargedKwh ??
-    (counters.acChargedKwh !== undefined || counters.dcChargedKwh !== undefined
-      ? (counters.acChargedKwh ?? 0) + (counters.dcChargedKwh ?? 0)
-      : undefined);
+    counters.acChargedKwh !== undefined && counters.dcChargedKwh !== undefined
+      ? counters.acChargedKwh + counters.dcChargedKwh
+      : counters.chargedKwh ?? (counters.acChargedKwh ?? counters.dcChargedKwh);
   const cycleBase = referenceKwh ?? battery.nominalFullKwh;
   const equivalentCycles = charged !== undefined && cycleBase ? charged / cycleBase : null;
   if (equivalentCycles !== null) {
@@ -211,7 +228,8 @@ export function assess(report: ScanReport): Assessment {
   // Verdict.
   let verdict: Verdict = sohPct === null ? 'unknown' : baseVerdict(sohPct);
   let verdictReason: MessageKey | null = null;
-  if (sohPct === null && battery.nominalFullKwh !== undefined && !referenceKwh) verdictReason = 'verdict.reason.noReference';
+  if (implausible) verdictReason = 'verdict.reason.implausible';
+  else if (sohPct === null && battery.nominalFullKwh !== undefined && !referenceKwh) verdictReason = 'verdict.reason.noReference';
   if (isolationBad || battery.hvilFault) {
     verdict = 'check';
     verdictReason = 'verdict.reason.safety';

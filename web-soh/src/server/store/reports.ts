@@ -53,7 +53,7 @@ const COLUMNS = 'id, ts, code_id, code_label, make, model, year, vin, soh, verdi
 
 /** SOH shown in the history: the car's own value, else the capacity-based estimate. */
 function historySoh(report: ScanReport): number | null {
-  const soh = report.battery.sohPct ?? assess(report).sohPct;
+  const soh = assess(report).sohPct;
   return soh === null || soh === undefined ? null : Math.round(soh * 10) / 10;
 }
 

@@ -31,7 +31,9 @@ describe('full scan against the simulator', () => {
     expect(report.counters.operatingHours).toBeCloseTo(867.6, 1);
     expect(report.cellVoltages).toHaveLength(98);
     expect(report.cellVoltages[36]).toBeCloseTo(3.82, 5);
-    expect(report.vehicle.nominalCapacityKwh).toBe(64);
+    // Not inferred from the cell count (98 cells: Kona/Niro 39 or 64 kWh); the BMS SOH is used.
+    expect(report.vehicle.nominalCapacityKwh).toBeUndefined();
+    expect(report.battery.deteriorationMaxPct).toBe(report.battery.sohPct);
     expect(report.moduleTempsC).toEqual([18, 19, 17, 18]);
     expect(ScanReportSchema.safeParse(report).success).toBe(true);
 
@@ -41,7 +43,10 @@ describe('full scan against the simulator', () => {
     expect(health.verdict).toBe('good');
     expect(health.verdictReason).toBe('verdict.reason.uneven');
     expect(health.cells?.minNo).toBe(37);
-    expect(health.equivalentCycles).toBeGreaterThan(200);
+    // No original size known: no cycle count until the operator picks one.
+    expect(health.equivalentCycles).toBeNull();
+    report.vehicle.nominalCapacityKwh = 64;
+    expect(assess(report).equivalentCycles).toBeGreaterThan(200);
   });
 
   it('reads a Nissan Leaf ZE1 with counts, cells and broadcast current', async () => {

@@ -88,9 +88,9 @@ export const PROFILES: ProfileInfo[] = [
     status: 'verified',
     acquisition: 'request',
     capacitiesKwh: [],
-    coverage: ['soh', 'dtc'],
+    coverage: ['dtc'],
     vinPrefixes: [],
-    note: 'Only standard OBD-II data: VIN, odometer, "battery remaining life" (if supported) and fault codes.',
+    note: 'Only standard OBD-II data: VIN, odometer and fault codes. No SOH rating: the standard has no reliable battery-health value (PID 5B is listed as a note).',
   },
 ];
 

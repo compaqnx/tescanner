@@ -98,9 +98,12 @@ export async function readStandardObd(ctx: ScanContext): Promise<StandardObdResu
   assignDefined(ctx.report.battery, { auxBatteryV: moduleVoltage === undefined ? undefined : moduleVoltage / 1000 });
 
   const raw5b = (await read(0x5b))?.u8(2);
-  const remainingLifePct = raw5b === undefined ? undefined : (raw5b * 100) / 255;
+  // Raw 0 and 255 are fill values, not readings.
+  const remainingLifePct = raw5b === undefined || raw5b === 0 || raw5b === 0xff ? undefined : (raw5b * 100) / 255;
   if (remainingLifePct !== undefined) {
-    ctx.note(`OBD-II PID 5B (hybrid/EV battery remaining life): ${remainingLifePct.toFixed(1)} %`);
+    ctx.note(
+      `OBD-II PID 5B (hybrid/EV battery remaining life): ${remainingLifePct.toFixed(1)} %. Its meaning varies by maker (several EVs report the charge level here), so it is not used as SOH.`,
+    );
   }
   ctx.update();
   return { electric, remainingLifePct };
@@ -133,13 +136,9 @@ export const genericDriver: VehicleDriver = {
   steps: ['obd', 'dtc'],
   async run(ctx) {
     ctx.step('obd');
-    const { remainingLifePct } = await readStandardObd(ctx);
-    if (remainingLifePct !== undefined) {
-      // PID 5B is the only standard health-like value; its meaning varies by maker.
-      ctx.report.battery.sohPct = remainingLifePct;
-      ctx.report.battery.sohSource = 'obd';
-      ctx.report.meta.experimental = true;
-    }
+    // PID 5B ("remaining life") is only a note: many EVs put the charge level
+    // there, which would turn a half-charged car into a "poor" battery.
+    await readStandardObd(ctx);
     ctx.step('dtc');
     await readDtcs(ctx);
   },

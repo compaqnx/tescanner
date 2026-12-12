@@ -91,8 +91,15 @@ export function parseIsoTp(lines: string[], idBits: 11 | 29 = 11): IsoTpMessage[
     } else if (type === 2) {
       const assembly = open.get(frame.id);
       if (!assembly) continue;
+      // After a lost frame every later byte would land at the wrong offset, so
+      // the message keeps only what came before the gap (decoders then see
+      // missing fields instead of shifted ones).
+      if (!assembly.complete) continue;
       const seq = pci & 0x0f;
-      if (seq !== assembly.nextSeq) assembly.complete = false;
+      if (seq !== assembly.nextSeq) {
+        assembly.complete = false;
+        continue;
+      }
       assembly.nextSeq = (seq + 1) & 0x0f;
       assembly.bytes.push(...rest);
       if (assembly.bytes.length >= assembly.expected) finish(assembly);

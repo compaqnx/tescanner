@@ -23,6 +23,8 @@ describe('ISO-TP reassembly from ELM327 lines', () => {
   it('flags missing consecutive frames', () => {
     const [message] = parseIsoTp(['7EC 10 10 62 01 01 01 02 03', '7EC 22 04 05 06 07 08 09 0A']);
     expect(message.complete).toBe(false);
+    // Bytes after the gap are dropped rather than shifted into wrong offsets.
+    expect(toHex(message.payload)).toBe('62 01 01 01 02 03');
   });
 
   it('parses 29-bit headers', () => {
