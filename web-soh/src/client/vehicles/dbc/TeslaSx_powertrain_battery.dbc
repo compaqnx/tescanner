@@ -109,8 +109,8 @@ BO_ 898 BMS_energyStatus: 8 BMS
  SG_ SX_fullChargeComplete : 63|1@1+ (1,0) [0|1] "" Vector__XXX
 
 BO_ 978 BMS_kwhCounters: 8 BMS
- SG_ SX_totalDischarge : 0|32@1+ (0.001,0) [0|4294967] "kWh" Vector__XXX
- SG_ SX_totalCharge : 32|32@1+ (0.001,0) [0|4294967] "kWh" Vector__XXX
+ SG_ SX_totalCharge : 0|32@1+ (0.001,0) [0|4294967] "kWh" Vector__XXX
+ SG_ SX_totalDischarge : 32|32@1+ (0.001,0) [0|4294967] "kWh" Vector__XXX
 
 BO_ 1378 BMS_odometer: 8 BMS
  SG_ SX_batteryOdometer : 0|32@1+ (0.001609344,0) [0|6900000] "km" Vector__XXX
@@ -250,7 +250,7 @@ CM_ SG_ 258 SX_packCurrent "Positive = discharge. Signed 16-bit, no offset: veri
 CM_ BO_ 898 "11-bit fields (same layout as Model 3 0x352). Verified on a 2018 Model X: nominalEnergyRemaining / nominalFullPackEnergy matches SX_socBms (0x302). The SoC the car displays is (nominalEnergyRemaining - energyBuffer) / (nominalFullPackEnergy - energyBuffer): (30.8-6.0)/(63.2-6.0) = 43.4 % with the car showing 43 %. The app derives it as SX_socUi.";
 CM_ SG_ 1778 Brick0 "Raw 0x3FFF (4.997 V) = brick slot not populated / SNA; packs with fewer bricks report it for unused slots.";
 CM_ SG_ 792 SX_outsideTemp "Raw 0xFD-0xFF = SNA (THC reports 0xFD while the HVAC is idle).";
-CM_ SG_ 978 SX_totalDischarge "Order matches Model 3 ID3D2 and Battery-Emulator; Scan My Tesla labels bytes 0-3 as charge. VERIFY.";
+CM_ SG_ 978 SX_totalCharge "Bytes 0-3 = total charged, as Scan My Tesla labels them. Confirmed on a real S/X scan (Dec 2026): the other order gave discharged 66,776 kWh > charged 63,561 kWh, which is impossible (charging losses mean charged > discharged).";
 CM_ SG_ 770 SX_socMin "VERIFY: some sources label bits 0-9 as UI SoC. On a 2018 Model X it read 52.0 % while the car showed 43 %, so it is not the displayed SoC.";
 CM_ SG_ 770 SX_socBms "BMS SoC including the bottom buffer (= nominal remaining / nominal full). Not the SoC the car displays: see BO_ 898.";
 CM_ SG_ 1778 SX_brickMux "0-23: four brick voltages each (96 bricks); 24-31: four module temperatures each (32 sensors).";

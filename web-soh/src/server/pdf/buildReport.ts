@@ -248,6 +248,9 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
       ...(report.meta.experimental
         ? [{ text: t('report.experimental'), style: 'muted', italics: true, margin: [0, 8, 0, 0] } as Content]
         : []),
+      ...(report.battery.charging === 'charging'
+        ? [{ text: t('results.chargingNote'), style: 'muted', italics: true, margin: [0, 6, 0, 0] } as Content]
+        : []),
       heading('results.factors'),
       factorTable,
       heading('results.vehicle'),
@@ -260,6 +263,9 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
       kvTable(sections.charging),
       heading('results.dtcs'),
       dtcs,
+      ...(sections.missing.length
+        ? [heading('results.missing'), { text: sections.missing.map((key) => t(key)).join(' · '), fontSize: 8.5, color: COLORS.muted } as Content]
+        : []),
       ...(report.notes.length
         ? [heading('results.notes'), { ul: report.notes, fontSize: 8, color: COLORS.muted } as Content]
         : []),

@@ -158,9 +158,10 @@ export function assess(report: ScanReport): Assessment {
   }
 
   // 5. Module temperature spread (uneven cooling ages modules unevenly).
+  //    The per-module list is finer than the BMS summary (often 0.5 °C steps).
   const temps = report.moduleTempsC;
-  const tMax = battery.tempMaxC ?? (temps.length ? Math.max(...temps) : undefined);
-  const tMin = battery.tempMinC ?? (temps.length ? Math.min(...temps) : undefined);
+  const tMax = temps.length >= 2 ? Math.max(...temps) : battery.tempMaxC;
+  const tMin = temps.length >= 2 ? Math.min(...temps) : battery.tempMinC;
   if (tMax !== undefined && tMin !== undefined) {
     const spread = tMax - tMin;
     factors.push({
@@ -210,6 +211,7 @@ export function assess(report: ScanReport): Assessment {
   // Verdict.
   let verdict: Verdict = sohPct === null ? 'unknown' : baseVerdict(sohPct);
   let verdictReason: MessageKey | null = null;
+  if (sohPct === null && battery.nominalFullKwh !== undefined && !referenceKwh) verdictReason = 'verdict.reason.noReference';
   if (isolationBad || battery.hvilFault) {
     verdict = 'check';
     verdictReason = 'verdict.reason.safety';
@@ -226,4 +228,15 @@ export function assess(report: ScanReport): Assessment {
   }
 
   return { sohPct, sohSource, verdict, verdictReason, referenceKwh, cells, equivalentCycles, factors };
+}
+
+/**
+ * Energy charged other than from AC, when the car reports only the total and
+ * the AC part: total − AC = DC charging + regenerative braking (the BMS counts
+ * both as charge), so it is not a DC figure and is not used for the DC share.
+ */
+export function nonAcChargedKwh(report: ScanReport): number | null {
+  const { chargedKwh, acChargedKwh, dcChargedKwh } = report.counters;
+  if (dcChargedKwh !== undefined || chargedKwh === undefined || acChargedKwh === undefined) return null;
+  return chargedKwh >= acChargedKwh ? chargedKwh - acChargedKwh : null;
 }

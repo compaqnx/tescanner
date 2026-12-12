@@ -30,6 +30,8 @@ export const VehicleSchema = z.strictObject({
     .string()
     .regex(/^[A-HJ-NPR-Z0-9]{17}$/)
     .optional(),
+  /** Where the VIN came from: read from the car, or typed in by the operator. */
+  vinSource: z.enum(['car', 'user']).optional(),
   make: text(40),
   model: text(80),
   year: int(1990, 2100),
@@ -65,6 +67,10 @@ export const BatterySchema = z.strictObject({
   tempInletC: num(-60, 120),
   isolationKohm: num(0, 100_000),
   hvilFault: z.boolean().optional(),
+  /** Whether the pack was being charged during the scan (from the pack current). */
+  charging: z.enum(['idle', 'charging']).optional(),
+  /** Cells (bricks) the pack should have, when fewer were read. */
+  cellCountExpected: int(1, 400),
   auxBatteryV: num(0, 40),
   maxChargePowerKw: num(0, 1000),
   maxDischargePowerKw: num(0, 2000),

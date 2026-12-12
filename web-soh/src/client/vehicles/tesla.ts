@@ -83,8 +83,32 @@ function loadDb(model: TeslaModel): Promise<DbcDatabase> {
   return promise;
 }
 
-/** Legacy S/X reference capacity by bricks in series (96 is ambiguous: 85/90/100). */
-const SX_PACK_BY_SERIES: Record<number, number> = { 84: 75 };
+/**
+ * Bricks in series of a legacy S/X pack. Each module has 6 bricks and 2
+ * temperature sensors, so the sensor count is the most robust clue (a single
+ * brick slot can report "not available"); otherwise the brick count is
+ * rounded to whole modules.
+ */
+export function sxSeriesCount(bricksRead: number, tempSensors: number): number | null {
+  if (tempSensors >= 20 && tempSensors % 2 === 0) return (tempSensors / 2) * 6;
+  const rounded = Math.round(bricksRead / 6) * 6;
+  return bricksRead > 0 && Math.abs(rounded - bricksRead) <= 2 ? rounded : null;
+}
+
+/**
+ * Original (nameplate) capacity of a legacy S/X pack, when the layout and the
+ * current capacity leave only one option: 84 bricks = 14-module 75 kWh pack;
+ * 96 bricks is 85/90/100 kWh, and only a current capacity above 90 kWh rules
+ * out the smaller two. Otherwise null: the operator picks the size.
+ */
+export function sxReferenceCapacity(series: number | null, nominalFullKwh?: number): number | null {
+  if (series === 84) return 75;
+  if (series === 96 && nominalFullKwh !== undefined && nominalFullKwh > 90.5) return 100;
+  return null;
+}
+
+/** Pack current below this (charging is negative) means the car is charging. */
+const CHARGING_CURRENT_A = -2;
 
 /** Maps the latest decoded values onto the report. Exported for tests. */
 export function applyTeslaSignals(
@@ -160,12 +184,20 @@ export function applyTeslaSignals(
     }
     if (temps.length) report.moduleTempsC = temps;
     vehicle.make = 'Tesla';
-    vehicle.model = 'Model S / X';
-    const packClass = SX_PACK_BY_SERIES[populated.length];
+    vehicle.model ??= 'Model S / X';
+    const bricksRead = populated.filter((cell) => cell > 0).length;
+    const series = sxSeriesCount(bricksRead, temps.length);
+    if (series && bricksRead > 0 && bricksRead < series) battery.cellCountExpected = series;
+    else delete battery.cellCountExpected;
+    const packClass = sxReferenceCapacity(series, battery.nominalFullKwh);
     if (!userCapacityKwh && packClass) {
       vehicle.nominalCapacityKwh = packClass;
       vehicle.nominalCapacitySource = 'profile';
     }
+  }
+
+  if (battery.packCurrentA !== undefined) {
+    battery.charging = battery.packCurrentA < CHARGING_CURRENT_A ? 'charging' : 'idle';
   }
 
   if (userCapacityKwh && vehicle.nominalCapacitySource !== 'car') {
@@ -210,6 +242,23 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
       if (values.size === 0) {
         throw new Error('No battery frames received. Is the adapter connected through the Tesla harness, with the car awake?');
       }
+      // Slow or multiplexed messages (e.g. the AC/DC charge totals share one id
+      // and alternate; the battery odometer is sent rarely): listen to just
+      // those ids for longer instead of skipping them.
+      if (missing().length) {
+        const slowIds = Array.from(
+          new Set(missing().flatMap((name) => db.signalsByName[name]?.map((entry) => entry.messageId) ?? [])),
+        ).filter((id) => !spec.cellMessageIds.includes(id));
+        const pending = new Set(missing());
+        ctx.log(`Waiting for slow messages: ${[...pending].join(', ')}`);
+        await ctx.elm.monitor(slowIds, onFrame, {
+          dwellMs: 1500,
+          rounds: 3,
+          until: () => [...pending].every((name) => values.has(name)),
+        });
+        applyTeslaSignals(model, values, ctx.report, ctx.options.userCapacityKwh);
+        ctx.update();
+      }
       if (missing().length) ctx.log(`Not seen: ${missing().join(', ')}`);
 
       ctx.step('cells');
@@ -222,7 +271,14 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
         if (count > 0 && count === lastCount) break;
         lastCount = count;
       }
-      ctx.log(`${ctx.report.cellVoltages.filter((cell) => cell > 0).length} bricks read.`);
+      const read = ctx.report.cellVoltages.filter((cell) => cell > 0).length;
+      ctx.log(`${read} bricks read.`);
+      const expected = ctx.report.battery.cellCountExpected;
+      if (expected) {
+        const absent: string[] = [];
+        for (let i = 0; i < expected; i += 1) if (!(ctx.report.cellVoltages[i]! > 0)) absent.push(`#${i + 1}`);
+        ctx.note(`Cells read: ${read} of ${expected}. No value for ${absent.join(', ')} (reported as not available by the BMS or not received).`);
+      }
     },
   };
 }

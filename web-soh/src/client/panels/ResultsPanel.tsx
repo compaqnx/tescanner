@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { assess, type Verdict } from '../../shared/health';
 import { formatNumber, type MessageKey } from '../../shared/i18n';
 import { buildSections, formatFactorValue } from '../../shared/presentation';
+import { applyOperatorInput, type OperatorInput } from '../../shared/operator';
+import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
+import { checkVin } from '../../shared/vin';
 import { downloadReportPdf } from '../api';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
@@ -18,8 +21,11 @@ const VERDICT_COLOR: Record<Verdict, string> = {
   unknown: 'var(--text-3)',
 };
 
-export function ResultsPanel({ report, onNewScan }: { report: ScanReport; onNewScan(): void }) {
+export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanReport; onNewScan(): void }) {
   const { t, locale } = usePreferences();
+  // What the operator added (VIN, original capacity) on top of what the car reported.
+  const [operator, setOperator] = useState<OperatorInput>({});
+  const report = useMemo(() => applyOperatorInput(scanned, operator), [scanned, operator]);
   // The report language follows the UI language at download time.
   const localized = useMemo(() => ({ ...report, meta: { ...report.meta, locale } }), [report, locale]);
   const health = useMemo(() => assess(localized), [localized]);
@@ -71,6 +77,12 @@ export function ResultsPanel({ report, onNewScan }: { report: ScanReport; onNewS
           {t('results.downloadFailed', { message: error })}
         </Banner>
       )}
+      {report.battery.charging === 'charging' && (
+        <Banner kind="info" icon="bolt">
+          {t('results.chargingNote')}
+        </Banner>
+      )}
+      <CompleteReport scanned={scanned} needsCapacity={health.verdictReason === 'verdict.reason.noReference' || operator.capacityKwh !== undefined} onApply={setOperator} />
       {report.meta.experimental && (
         <Banner kind="info" icon="info">
           {t('results.experimental')}
@@ -142,6 +154,17 @@ export function ResultsPanel({ report, onNewScan }: { report: ScanReport; onNewS
               </div>
             )}
           </Card>
+          {sections.missing.length > 0 && (
+            <Card title={t('results.missing')} icon="info">
+              <div className="chips">
+                {sections.missing.map((key) => (
+                  <span key={key} className="chip">
+                    {t(key)}
+                  </span>
+                ))}
+              </div>
+            </Card>
+          )}
           {report.notes.length > 0 && (
             <Card title={t('results.notes')} icon="info">
               <ul className="faint" style={{ margin: 0, paddingLeft: 18 }}>
@@ -154,5 +177,84 @@ export function ResultsPanel({ report, onNewScan }: { report: ScanReport; onNewS
         </div>
       </div>
     </div>
+  );
+}
+
+/** Lets the operator add what the car did not report: the VIN and the original battery size. */
+function CompleteReport({ scanned, needsCapacity, onApply }: { scanned: ScanReport; needsCapacity: boolean; onApply(input: OperatorInput): void }) {
+  const { t, locale } = usePreferences();
+  const needsVin = !scanned.vehicle.vin;
+  const capacities = getProfileInfo(scanned.meta.profileId)?.capacitiesKwh ?? [];
+  const [vin, setVin] = useState('');
+  const [capacity, setCapacity] = useState('');
+  const [problem, setProblem] = useState<'format' | 'checkDigit' | null>(null);
+  if (!needsVin && !needsCapacity) return null;
+
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    const input: OperatorInput = {};
+    if (needsVin && vin.trim()) {
+      const checked = checkVin(vin);
+      setProblem(checked.problem);
+      if (checked.problem) return;
+      input.vin = checked.vin;
+    }
+    const kwh = Number(capacity);
+    if (needsCapacity && capacity && kwh >= 1 && kwh <= 300) input.capacityKwh = kwh;
+    onApply(input);
+  };
+
+  return (
+    <Card title={t('results.complete')} icon="pencil">
+      <form className="stack" onSubmit={apply}>
+        <p className="faint" style={{ margin: 0 }}>
+          {t('results.complete.hint')}
+        </p>
+        <div className="grid grid-2">
+          {needsVin && (
+            <div className="field">
+              <label htmlFor="op-vin">{t('results.vin')}</label>
+              <input
+                id="op-vin"
+                className="input mono"
+                value={vin}
+                maxLength={24}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => {
+                  setVin(e.target.value.toUpperCase());
+                  setProblem(null);
+                }}
+                aria-invalid={problem !== null}
+              />
+              {problem && <span className="state-bad">{t(problem === 'format' ? 'results.vin.format' : 'results.vin.checkDigit')}</span>}
+            </div>
+          )}
+          {needsCapacity && (
+            <div className="field">
+              <label htmlFor="op-capacity">{t('results.capacity')}</label>
+              {capacities.length > 0 ? (
+                <select id="op-capacity" className="select" value={capacity} onChange={(e) => setCapacity(e.target.value)}>
+                  <option value="">—</option>
+                  {capacities.map((kwh) => (
+                    <option key={kwh} value={kwh}>
+                      {kwh.toLocaleString(locale)} kWh
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="op-capacity" className="input" type="number" min={1} max={300} step={0.1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+              )}
+              <span className="faint">{t('results.capacity.hint')}</span>
+            </div>
+          )}
+        </div>
+        <div className="row">
+          <button type="submit" className="btn btn-primary" disabled={!vin.trim() && !capacity}>
+            <Icon name="check" size={16} /> {t('results.apply')}
+          </button>
+        </div>
+      </form>
+    </Card>
   );
 }
