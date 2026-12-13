@@ -371,5 +371,14 @@ export const ro: Record<MessageKey, string> = {
   'tier.detailLocked': 'Detaliile de celule fac parte din raportul complet.',
   'tier.codeTitle': 'Autentificat cu un cod de acces',
   'tier.codeBody': 'Rapoartele sunt salvate în istoricul comun al acestui atelier.',
-
+  'scan.copyLog': 'Copiază jurnalul',
+  'scan.copiedLog': 'Copiat',
+  'prepare.checklist': 'Listă de verificare',
+  'results.overview': 'Sumar',
+  'results.tab.all': 'Toate datele',
+  'results.tab.cells': 'Celule & Temp.',
+  'results.tab.diagnostics': 'Vehicul & Încărcare',
+  'results.cellClickHint': 'Treceți peste sau atingeți orice bară pentru tensiune și deviație.',
+  'account.sohTrend': 'Evoluție SOH',
+  'common.menu': 'Meniu',
 };

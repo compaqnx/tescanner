@@ -21,63 +21,76 @@ export function AuthGate({ onAuthenticated, accounts }: { onAuthenticated(): voi
     else setError(true);
   };
 
-  // With accounts switched on, a personal sign-in sits next to the workshop
-  // access code: either one opens the scanner.
   if (mode) {
     return (
-      <div className="center-screen">
-        <div className="stack" style={{ width: '100%', maxWidth: 440 }}>
-          <SignIn accounts={accounts} mode={mode} onMode={setMode} onSignedIn={() => onAuthenticated()} />
-          <button type="button" className="link-btn" onClick={() => setMode(null)}>
-            {'\u2190 '}
-            {t('auth.title')}
-          </button>
-        </div>
+      <div className="w-full max-w-md space-y-4">
+        <SignIn accounts={accounts} mode={mode} onMode={setMode} onSignedIn={() => onAuthenticated()} />
+        <button
+          type="button"
+          className="text-sm font-medium text-[var(--accent)] hover:underline underline-offset-4"
+          onClick={() => setMode(null)}
+        >
+          ← {t('auth.title')}
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="center-screen">
-      <form className="card auth-card stack" onSubmit={submit}>
-        <div className="card-title" style={{ marginBottom: 0 }}>
-          <Icon name="lock" />
-          <h2>{t('auth.title')}</h2>
+    <form className="surface-card w-full max-w-md p-6 sm:p-8 space-y-5" onSubmit={submit}>
+      <div className="flex items-center gap-3">
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+          <Icon name="lock" size={20} />
+        </span>
+        <div>
+          <h1 className="text-lg font-bold text-[var(--text)]">{t('auth.title')}</h1>
+          <p className="text-sm text-[var(--text-2)]">{t('auth.subtitle')}</p>
         </div>
-        <p className="muted">{t('auth.subtitle')}</p>
+      </div>
+
+      <div className="space-y-2">
         <input
-          className="input"
+          className="input-control mono"
           type="password"
           autoComplete="one-time-code"
           placeholder={t('auth.placeholder')}
+          aria-label={t('auth.placeholder')}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           autoFocus
           required
           maxLength={200}
         />
-        {error && (
-          <Banner kind="bad" icon="alert">
-            {t('auth.invalid')}
-          </Banner>
-        )}
-        <button type="submit" className="btn btn-primary" disabled={busy || !code}>
-          {t('auth.submit')}
-        </button>
-        {accounts.enabled && (
-          <>
-            <div className="divider-text">{t('account.or')}</div>
-            <div className="row" style={{ gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn" onClick={() => setMode('signIn')}>
-                {t('account.signIn')}
-              </button>
-              <button type="button" className="btn" onClick={() => setMode('signUp')}>
-                {t('account.signUp')}
-              </button>
-            </div>
-          </>
-        )}
-      </form>
-    </div>
+      </div>
+
+      {error && (
+        <Banner kind="bad" icon="alert">
+          {t('auth.invalid')}
+        </Banner>
+      )}
+
+      <button type="submit" className="btn-base btn-primary w-full" disabled={busy || !code}>
+        <Icon name="key" size={16} />
+        {t('auth.submit')}
+      </button>
+
+      {accounts.enabled && (
+        <div className="space-y-4 pt-1">
+          <div className="flex items-center gap-3 text-xs text-[var(--text-3)]">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span>{t('account.or')}</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button type="button" className="btn-base btn-secondary" onClick={() => setMode('signIn')}>
+              {t('account.signIn')}
+            </button>
+            <button type="button" className="btn-base btn-secondary" onClick={() => setMode('signUp')}>
+              {t('account.signUp')}
+            </button>
+          </div>
+        </div>
+      )}
+    </form>
   );
 }

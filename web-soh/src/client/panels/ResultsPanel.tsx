@@ -5,13 +5,13 @@ import { buildSections, formatFactorValue } from '../../shared/presentation';
 import { applyOperatorInput, type OperatorInput } from '../../shared/operator';
 import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
+import { VISITOR_LOCKED } from '../../shared/tiers';
 import { checkVin } from '../../shared/vin';
 import { downloadReportPdf, saveScan, type SessionInfo } from '../api';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
 import { Gauge } from '../components/Gauge';
-import { Banner, Card, Icon, KvList } from '../components/ui';
-import { VISITOR_LOCKED } from '../../shared/tiers';
+import { Banner, Card, Icon, KvList, StatusText } from '../components/ui';
 
 const VERDICT_COLOR: Record<Verdict, string> = {
   excellent: 'var(--good)',
@@ -21,6 +21,8 @@ const VERDICT_COLOR: Record<Verdict, string> = {
   check: 'var(--bad)',
   unknown: 'var(--text-3)',
 };
+
+type ResultsTab = 'all' | 'cells' | 'diagnostics';
 
 export function ResultsPanel({
   report: scanned,
@@ -34,18 +36,18 @@ export function ResultsPanel({
   onNavigate(path: string): void;
 }) {
   const { t, locale } = usePreferences();
-  // What the operator added (VIN, original capacity) on top of what the car reported.
   const [operator, setOperator] = useState<OperatorInput>({});
+  const [activeTab, setActiveTab] = useState<ResultsTab>('all');
   const report = useMemo(() => applyOperatorInput(scanned, operator), [scanned, operator]);
-  // The report language follows the UI language at download time.
   const localized = useMemo(() => ({ ...report, meta: { ...report.meta, locale } }), [report, locale]);
   const health = useMemo(() => assess(localized), [localized]);
   const sections = useMemo(() => buildSections(localized, health, locale), [localized, health, locale]);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Every real scan is kept in the history right away, and updated when the
-  // operator completes it; the PDF download updates the same entry.
   const [saved, setSaved] = useState<'saving' | 'saved' | 'off' | 'failed' | null>(null);
+
+  const can = session.entitlements;
+
   useEffect(() => {
     if (report.meta.adapter.transport === 'simulator') return;
     let current = true;
@@ -56,9 +58,7 @@ export function ResultsPanel({
     return () => {
       current = false;
     };
-  }, [report]);
-
-  const can = session.entitlements;
+  }, [report, can.store]);
 
   const download = async () => {
     setDownloading(true);
@@ -73,33 +73,89 @@ export function ResultsPanel({
   };
 
   const sohText = health.sohPct === null ? '—' : `${formatNumber(locale, health.sohPct, 1)}%`;
+  const carTitle = [report.vehicle.make, report.vehicle.model, report.vehicle.year].filter(Boolean).join(' ') || t('results.vehicle');
+
+  const showOverview = activeTab === 'all';
+  const showCells = activeTab === 'all' || activeTab === 'cells';
+  const showDiagnostics = activeTab === 'all' || activeTab === 'diagnostics';
 
   return (
-    <div className="stack">
-      <section className="card">
-        <div className="summary">
+    <div className="space-y-6">
+      {/* Hero Verdict & Gauge Card */}
+      <section className="surface-card p-6 sm:p-8">
+        <div className="flex flex-col md:flex-row items-center md:items-start gap-7 md:gap-9">
           <Gauge value={health.sohPct} label="SOH" color={VERDICT_COLOR[health.verdict]} text={sohText} />
-          <div className="stack" style={{ gap: 6 }}>
-            <span className="faint">{t('results.soh')}</span>
-            <div className="verdict" style={{ color: VERDICT_COLOR[health.verdict] }}>
-              {t(`verdict.${health.verdict}` as MessageKey)}
+
+          <div className="flex-1 min-w-0 space-y-3 text-center md:text-left">
+            <div className="text-xs font-medium text-[var(--text-3)]">
+              {carTitle}
+              {report.vehicle.vin ? ` · ${report.vehicle.vin}` : ''}
             </div>
-            <p>{t(`verdict.${health.verdict}.desc` as MessageKey)}</p>
-            {health.verdictReason && <p className="state-watch">{t(health.verdictReason)}</p>}
-            {health.sohSource && <p className="faint">{t(`results.sohSource.${health.sohSource}` as MessageKey)}</p>}
-            <div className="actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-3)]">{t('results.soh')}</div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold mt-0.5" style={{ color: VERDICT_COLOR[health.verdict] }}>
+                {t(`verdict.${health.verdict}` as MessageKey)}
+              </h1>
+            </div>
+
+            <p className="text-sm sm:text-base text-[var(--text-2)] max-w-2xl">
+              {t(`verdict.${health.verdict}.desc` as MessageKey)}
+            </p>
+
+            {health.verdictReason && (
+              <p className="text-sm font-medium text-[var(--watch)]">{t(health.verdictReason)}</p>
+            )}
+            {health.sohSource && (
+              <p className="text-xs text-[var(--text-3)]">{t(`results.sohSource.${health.sohSource}` as MessageKey)}</p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
               {can.pdf ? (
-                <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={downloading}>
-                  <Icon name="download" size={18} /> {downloading ? t('results.downloading') : t('results.download')}
+                <button type="button" className="btn-base btn-primary !min-h-[44px] !px-5" onClick={download} disabled={downloading}>
+                  <Icon name="download" size={17} />
+                  {downloading ? t('results.downloading') : t('results.download')}
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-lg" onClick={() => onNavigate('/account')}>
-                  <Icon name="plus" size={18} /> {t('tier.createAccount')}
+                <button type="button" className="btn-base btn-primary !min-h-[44px] !px-5" onClick={() => onNavigate('/account')}>
+                  <Icon name="plus" size={17} />
+                  {t('tier.createAccount')}
                 </button>
               )}
-              <button type="button" className="btn btn-lg" onClick={onNewScan}>
-                <Icon name="refresh" size={18} /> {t('results.newScan')}
+              <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={onNewScan}>
+                <Icon name="refresh" size={16} />
+                {t('results.newScan')}
               </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Telemetry Strip */}
+        <div className="mt-6 pt-6 border-t border-[var(--border)] grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="surface-inset px-3.5 py-3">
+            <div className="text-xs text-[var(--text-3)]">{t('field.packVoltageV')}</div>
+            <div className="mt-1 text-lg font-bold mono text-[var(--text)]">
+              {report.battery.packVoltageV !== undefined ? `${formatNumber(locale, report.battery.packVoltageV, 1)} V` : '—'}
+            </div>
+          </div>
+          <div className="surface-inset px-3.5 py-3">
+            <div className="text-xs text-[var(--text-3)]">{t('field.socBmsPct')}</div>
+            <div className="mt-1 text-lg font-bold mono text-[var(--text)]">
+              {(report.battery.socBmsPct ?? report.battery.socDisplayPct) !== undefined
+                ? `${formatNumber(locale, (report.battery.socBmsPct ?? report.battery.socDisplayPct)!, 1)} %`
+                : '—'}
+            </div>
+          </div>
+          <div className="surface-inset px-3.5 py-3">
+            <div className="text-xs text-[var(--text-3)]">{t('field.nominalFullKwh')}</div>
+            <div className="mt-1 text-lg font-bold mono text-[var(--text)]">
+              {report.battery.nominalFullKwh !== undefined ? `${formatNumber(locale, report.battery.nominalFullKwh, 1)} kWh` : '—'}
+            </div>
+          </div>
+          <div className="surface-inset px-3.5 py-3">
+            <div className="text-xs text-[var(--text-3)]">{t('field.cellDeltaMv')}</div>
+            <div className="mt-1 text-lg font-bold mono text-[var(--text)]">
+              {health.cells ? `${formatNumber(locale, health.cells.deltaMv, 0)} mV` : '—'}
             </div>
           </div>
         </div>
@@ -107,30 +163,34 @@ export function ResultsPanel({
 
       {session.tier === 'visitor' && session.accounts.enabled && (
         <Card title={t('tier.visitor.title')} icon="info">
-          <p style={{ marginTop: 0 }}>{t('tier.visitor.body')}</p>
-          <ul className="ticks">
+          <p className="text-sm text-[var(--text-2)] mb-3">{t('tier.visitor.body')}</p>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
             {VISITOR_LOCKED.map((item) => (
-              <li key={item}>
-                <Icon name="check" size={15} /> {t(`tier.locked.${item}` as MessageKey)}
+              <li key={item} className="flex items-center gap-2 text-sm text-[var(--text-2)]">
+                <span className="text-[var(--good)]">
+                  <Icon name="check" size={15} />
+                </span>
+                <span>{t(`tier.locked.${item}` as MessageKey)}</span>
               </li>
             ))}
           </ul>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/account')}>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" className="btn-base btn-primary" onClick={() => onNavigate('/account')}>
               {t('tier.createAccount')}
             </button>
-            <button type="button" className="btn" onClick={() => onNavigate('/account')}>
+            <button type="button" className="btn-base btn-secondary" onClick={() => onNavigate('/account')}>
               {t('tier.signIn')}
             </button>
           </div>
         </Card>
       )}
+
       {saved === 'failed' && (
         <Banner kind="warn" icon="alert">
           {t('results.saveFailed')}
         </Banner>
       )}
-      {saved === 'saved' && <p className="faint" style={{ margin: 0 }}>{t('results.saved')}</p>}
+      {saved === 'saved' && <p className="text-xs text-[var(--text-3)] px-1">{t('results.saved')}</p>}
       {error && (
         <Banner kind="bad" icon="alert">
           {t('results.downloadFailed', { message: error })}
@@ -141,127 +201,187 @@ export function ResultsPanel({
           {t('results.chargingNote')}
         </Banner>
       )}
-      <CompleteReport scanned={scanned} needsCapacity={
+
+      <CompleteReport
+        scanned={scanned}
+        needsCapacity={
           health.verdictReason === 'verdict.reason.noReference' ||
           (health.verdictReason === 'verdict.reason.implausible' && report.battery.nominalFullKwh !== undefined) ||
-          // SOH from the BMS, but no original size: needed for the cycle count.
           (health.referenceKwh === null && report.counters.chargedKwh !== undefined) ||
           operator.capacityKwh !== undefined
-        } onApply={setOperator} />
+        }
+        onApply={setOperator}
+      />
+
       {report.meta.experimental && (
         <Banner kind="info" icon="info">
           {t('results.experimental')}
         </Banner>
       )}
 
-      {health.factors.length > 0 && (
+      {/* Interactive section filter tabs */}
+      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
+        {(
+          [
+            ['all', 'results.tab.all'],
+            ['cells', 'results.tab.cells'],
+            ['diagnostics', 'results.tab.diagnostics'],
+          ] as Array<[ResultsTab, MessageKey]>
+        ).map(([id, key]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            onClick={() => setActiveTab(id)}
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+              activeTab === id
+                ? 'bg-[var(--surface)] text-[var(--text)] shadow-sm'
+                : 'text-[var(--text-2)] hover:text-[var(--text)]'
+            }`}
+          >
+            {t(key)}
+          </button>
+        ))}
+      </div>
+
+      {/* Health factors */}
+      {showOverview && health.factors.length > 0 && (
         <Card title={t('results.factors')} icon="check">
-          <div className="grid grid-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {health.factors.map((factor) => (
-              <div className="factor" key={factor.id}>
-                <div className="row">
-                  <strong>{t(`factor.${factor.id}` as MessageKey)}</strong>
-                  <span className="spacer" />
-                  <span className={`badge state-${factor.state}`}>{t(`factor.state.${factor.state}` as MessageKey)}</span>
+              <div key={factor.id} className="surface-inset p-4 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--text)]">{t(`factor.${factor.id}` as MessageKey)}</span>
+                  <StatusText tone={factor.state}>{t(`factor.state.${factor.state}` as MessageKey)}</StatusText>
                 </div>
-                <div className="value">{formatFactorValue(factor, locale)}</div>
-                <span className="faint">{t(`factor.detail.${factor.id}` as MessageKey)}</span>
+                <div className="text-xl font-bold mono text-[var(--text)]">{formatFactorValue(factor, locale)}</div>
+                <p className="text-xs text-[var(--text-2)] leading-relaxed">{t(`factor.detail.${factor.id}` as MessageKey)}</p>
               </div>
             ))}
           </div>
         </Card>
       )}
 
-      <div className="grid grid-2">
-        <Card title={t('results.vehicle')} icon="car">
-          <KvList rows={sections.vehicle} />
-        </Card>
-        <Card title={t('results.battery')} icon="battery">
-          <KvList rows={sections.battery} />
-        </Card>
-      </div>
+      {/* Vehicle & Battery Specs */}
+      {showDiagnostics && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <Card title={t('results.vehicle')} icon="car">
+            <KvList rows={sections.vehicle} />
+          </Card>
+          <Card title={t('results.battery')} icon="battery">
+            <KvList rows={sections.battery} />
+          </Card>
+        </div>
+      )}
 
-      {report.cellVoltages.length > 0 && !can.detail && (
+      {/* Cells */}
+      {showCells && report.cellVoltages.length > 0 && !can.detail && (
         <Card title={t('results.cells')} icon="lock">
-          <p className="faint" style={{ margin: 0 }}>
-            {t('tier.detailLocked')}
-          </p>
+          <p className="text-sm text-[var(--text-3)]">{t('tier.detailLocked')}</p>
         </Card>
       )}
-      {report.cellVoltages.length > 0 && can.detail && (
-        <Card title={t('results.cells')} icon="bolt" actions={<span className="faint">{t('results.cells.count', { count: health.cells?.count ?? 0 })}</span>}>
+
+      {showCells && report.cellVoltages.length > 0 && can.detail && (
+        <Card
+          title={t('results.cells')}
+          icon="bolt"
+          actions={<span className="text-xs font-medium mono text-[var(--text-3)]">{t('results.cells.count', { count: health.cells?.count ?? 0 })}</span>}
+        >
           <CellChart cells={report.cellVoltages} />
-          <div style={{ marginTop: 12 }}>
+          <div className="mt-5 pt-4 border-t border-[var(--border)]">
             <KvList rows={sections.cellStats} />
           </div>
         </Card>
       )}
 
-      <div className="grid grid-2">
-        {can.detail && (
-          <Card title={t('results.charging')} icon="bolt">
-            <KvList rows={sections.charging} />
-          </Card>
-        )}
-        <div className="stack">
-          {can.detail && report.moduleTempsC.length > 0 && (
-            <Card title={t('results.temps')} icon="sun">
-              <div className="chips">
-                {report.moduleTempsC.map((v, i) => (
-                  <span key={i} className="chip">
-                    #{i + 1} · {formatNumber(locale, v, 1)} °C
-                  </span>
-                ))}
-              </div>
+      {/* Charging, Module Temperatures, DTCs, Missing & Notes */}
+      {(showDiagnostics || showCells) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {showDiagnostics && can.detail && (
+            <Card title={t('results.charging')} icon="bolt">
+              <KvList rows={sections.charging} />
             </Card>
           )}
-          <Card title={t('results.dtcs')} icon="alert">
-            {report.dtcs.length === 0 ? (
-              <p className="faint">{t('results.dtcs.none')}</p>
-            ) : (
-              <div className="chips">
-                {report.dtcs.map((dtc) => (
-                  <span key={`${dtc.code}-${dtc.status}`} className="chip">
-                    <strong className="mono">{dtc.code}</strong> · {t(`dtc.${dtc.status}` as MessageKey)}
-                  </span>
-                ))}
-              </div>
+
+          <div className="space-y-6">
+            {showCells && can.detail && report.moduleTempsC.length > 0 && (
+              <Card title={t('results.temps')} icon="sun">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {report.moduleTempsC.map((v, i) => (
+                    <div key={i} className="surface-inset px-3 py-2.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xs text-[var(--text-3)] mono">#{i + 1}</span>
+                      <span className="text-sm font-bold mono text-[var(--text)]">{formatNumber(locale, v, 1)} °C</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
             )}
-          </Card>
-          {sections.missing.length > 0 && (
-            <Card title={t('results.missing')} icon="info">
-              <div className="chips">
-                {sections.missing.map((key) => (
-                  <span key={key} className="chip">
-                    {t(key)}
-                  </span>
-                ))}
-              </div>
-            </Card>
-          )}
-          {report.notes.length > 0 && (
-            <Card title={t('results.notes')} icon="info">
-              <ul className="faint" style={{ margin: 0, paddingLeft: 18 }}>
-                {report.notes.map((note, i) => (
-                  <li key={i}>{note}</li>
-                ))}
-              </ul>
-            </Card>
-          )}
+
+            {showDiagnostics && (
+              <Card title={t('results.dtcs')} icon="alert">
+                {report.dtcs.length === 0 ? (
+                  <p className="text-sm text-[var(--text-3)]">{t('results.dtcs.none')}</p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)]">
+                    {report.dtcs.map((dtc) => (
+                      <div key={`${dtc.code}-${dtc.status}`} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+                        <span className="mono font-bold text-[var(--text)]">{dtc.code}</span>
+                        <StatusText tone={dtc.status === 'confirmed' ? 'bad' : dtc.status === 'pending' ? 'watch' : 'info'}>
+                          {t(`dtc.${dtc.status}` as MessageKey)}
+                        </StatusText>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {showDiagnostics && sections.missing.length > 0 && (
+              <Card title={t('results.missing')} icon="info">
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-[var(--text-2)]">
+                  {sections.missing.map((key, idx) => (
+                    <span key={key}>
+                      {t(key)}
+                      {idx < sections.missing.length - 1 ? ' ·' : ''}
+                    </span>
+                  ))}
+                </div>
+              </Card>
+            )}
+
+            {showDiagnostics && report.notes.length > 0 && (
+              <Card title={t('results.notes')} icon="info">
+                <ul className="list-disc pl-5 space-y-1.5 text-sm text-[var(--text-2)]">
+                  {report.notes.map((note, i) => (
+                    <li key={i}>{note}</li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-/** Lets the operator add what the car did not report: the VIN and the original battery size. */
-function CompleteReport({ scanned, needsCapacity, onApply }: { scanned: ScanReport; needsCapacity: boolean; onApply(input: OperatorInput): void }) {
+function CompleteReport({
+  scanned,
+  needsCapacity,
+  onApply,
+}: {
+  scanned: ScanReport;
+  needsCapacity: boolean;
+  onApply(input: OperatorInput): void;
+}) {
   const { t, locale } = usePreferences();
   const needsVin = !scanned.vehicle.vin;
   const capacities = getProfileInfo(scanned.meta.profileId)?.capacitiesKwh ?? [];
   const [vin, setVin] = useState('');
   const [capacity, setCapacity] = useState('');
   const [problem, setProblem] = useState<'format' | 'checkDigit' | null>(null);
+
   if (!needsVin && !needsCapacity) return null;
 
   const apply = (event: FormEvent) => {
@@ -280,17 +400,17 @@ function CompleteReport({ scanned, needsCapacity, onApply }: { scanned: ScanRepo
 
   return (
     <Card title={t('results.complete')} icon="pencil">
-      <form className="stack" onSubmit={apply}>
-        <p className="faint" style={{ margin: 0 }}>
-          {t('results.complete.hint')}
-        </p>
-        <div className="grid grid-2">
+      <form className="space-y-4" onSubmit={apply}>
+        <p className="text-sm text-[var(--text-2)]">{t('results.complete.hint')}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {needsVin && (
-            <div className="field">
-              <label htmlFor="op-vin">{t('results.vin')}</label>
+            <div className="space-y-1.5">
+              <label htmlFor="op-vin" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('results.vin')}
+              </label>
               <input
                 id="op-vin"
-                className="input mono"
+                className="input-control mono"
                 value={vin}
                 maxLength={24}
                 autoComplete="off"
@@ -301,14 +421,21 @@ function CompleteReport({ scanned, needsCapacity, onApply }: { scanned: ScanRepo
                 }}
                 aria-invalid={problem !== null}
               />
-              {problem && <span className="state-bad">{t(problem === 'format' ? 'results.vin.format' : 'results.vin.checkDigit')}</span>}
+              {problem && (
+                <p className="text-xs font-medium text-[var(--bad)]">
+                  {t(problem === 'format' ? 'results.vin.format' : 'results.vin.checkDigit')}
+                </p>
+              )}
             </div>
           )}
+
           {needsCapacity && (
-            <div className="field">
-              <label htmlFor="op-capacity">{t('results.capacity')}</label>
+            <div className="space-y-1.5">
+              <label htmlFor="op-capacity" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('results.capacity')}
+              </label>
               {capacities.length > 0 ? (
-                <select id="op-capacity" className="select" value={capacity} onChange={(e) => setCapacity(e.target.value)}>
+                <select id="op-capacity" className="input-control" value={capacity} onChange={(e) => setCapacity(e.target.value)}>
                   <option value="">—</option>
                   {capacities.map((kwh) => (
                     <option key={kwh} value={kwh}>
@@ -317,15 +444,26 @@ function CompleteReport({ scanned, needsCapacity, onApply }: { scanned: ScanRepo
                   ))}
                 </select>
               ) : (
-                <input id="op-capacity" className="input" type="number" min={1} max={300} step={0.1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+                <input
+                  id="op-capacity"
+                  className="input-control mono"
+                  type="number"
+                  min={1}
+                  max={300}
+                  step={0.1}
+                  value={capacity}
+                  onChange={(e) => setCapacity(e.target.value)}
+                />
               )}
-              <span className="faint">{t('results.capacity.hint')}</span>
+              <p className="text-xs text-[var(--text-3)]">{t('results.capacity.hint')}</p>
             </div>
           )}
         </div>
-        <div className="row">
-          <button type="submit" className="btn btn-primary" disabled={!vin.trim() && !capacity}>
-            <Icon name="check" size={16} /> {t('results.apply')}
+
+        <div>
+          <button type="submit" className="btn-base btn-primary" disabled={!vin.trim() && !capacity}>
+            <Icon name="check" size={15} />
+            {t('results.apply')}
           </button>
         </div>
       </form>

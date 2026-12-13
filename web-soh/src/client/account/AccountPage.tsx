@@ -1,10 +1,5 @@
-/**
- * The account area: the cars someone has scanned, their saved scans, the
- * passports they share, and the settings for the account itself. Everything
- * here needs an account; signed out, the same page offers the sign-in card.
- */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { formatDateTime, type MessageKey } from '../../shared/i18n';
+import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
 import {
   changePassword,
   closeAccount,
@@ -28,7 +23,7 @@ import {
   type SessionInfo,
 } from '../api';
 import { usePreferences } from '../app/preferences';
-import { Banner, Card, Icon } from '../components/ui';
+import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
 type Tab = 'cars' | 'passports' | 'settings';
@@ -69,8 +64,6 @@ export function AccountPage({
     reload().catch(() => setError(t('auth.invalid')));
   }, [user, reload, t]);
 
-  // Links from an e-mail arrive as /account?verify=… or ?reset=…; a failed
-  // Google / Apple sign-in comes back as ?error=…
   useEffect(() => {
     const verify = params.get('verify');
     const failed = params.get('error');
@@ -100,8 +93,8 @@ export function AccountPage({
 
   if (!user) {
     return (
-      <div className="center-screen">
-        <div className="stack" style={{ width: '100%', maxWidth: 440 }}>
+      <div className="min-h-[65vh] flex items-center justify-center py-6">
+        <div className="w-full max-w-md space-y-4">
           {error && (
             <Banner kind="bad" icon="alert">
               {error}
@@ -120,7 +113,11 @@ export function AccountPage({
               window.history.replaceState(null, '', '/account');
             }}
           />
-          <button type="button" className="link-btn" onClick={() => onNavigate('/')}>
+          <button
+            type="button"
+            className="text-sm font-medium text-[var(--accent)] hover:underline underline-offset-4"
+            onClick={() => onNavigate('/')}
+          >
             ← {t('nav.scanner')}
           </button>
         </div>
@@ -135,29 +132,33 @@ export function AccountPage({
   ];
 
   return (
-    <div className="stack">
-      <section className="card account-head">
-        <div>
-          <h2 style={{ margin: 0 }}>{user.name || user.email}</h2>
-          <p className="faint" style={{ margin: '4px 0 0' }}>
-            {user.name ? `${user.email} · ` : ''}
-            <span className={user.emailVerified ? 'state-good' : 'state-watch'}>
+    <div className="space-y-6">
+      <section className="surface-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold text-[var(--text)] truncate">{user.name || user.email}</h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-2)]">
+            {user.name && <span className="truncate">{user.email}</span>}
+            {user.name && <span aria-hidden="true">·</span>}
+            <StatusText tone={user.emailVerified ? 'good' : 'watch'}>
               {t(user.emailVerified ? 'account.verified' : 'account.unverified')}
-            </span>
-          </p>
+            </StatusText>
+          </div>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <button type="button" className="btn" onClick={() => onNavigate('/')}>
-            <Icon name="bolt" size={16} /> {t('account.scanNow')}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button type="button" className="btn-base btn-primary" onClick={() => onNavigate('/')}>
+            <Icon name="bolt" size={16} />
+            {t('account.scanNow')}
           </button>
           <button
             type="button"
-            className="btn"
+            className="btn-base btn-secondary"
             onClick={() => {
               void signOutAccount().then(() => onUser(null));
             }}
           >
-            <Icon name="logout" size={16} /> {t('account.signOut')}
+            <Icon name="logout" size={16} />
+            {t('account.signOut')}
           </button>
         </div>
       </section>
@@ -177,7 +178,7 @@ export function AccountPage({
           {t('account.verifyNeeded')}{' '}
           <button
             type="button"
-            className="link-btn"
+            className="font-semibold text-[var(--accent)] underline underline-offset-2"
             onClick={() => {
               void resendVerification().then((r) => setNotice(r.sent ? 'account.verifySent' : 'account.noMail'));
             }}
@@ -187,10 +188,20 @@ export function AccountPage({
         </Banner>
       )}
 
-      <div className="tabs" role="tablist">
+      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
         {tabs.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}>
-            <Icon name={item.icon} size={16} /> {t(item.key)}
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+              tab === item.id ? 'bg-[var(--surface)] text-[var(--text)] shadow-sm' : 'text-[var(--text-2)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Icon name={item.icon} size={15} />
+            {t(item.key)}
           </button>
         ))}
       </div>
@@ -240,6 +251,28 @@ export function AccountPage({
   );
 }
 
+function SohSparkline({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values, 60);
+  const max = Math.max(...values, 100);
+  const range = Math.max(5, max - min);
+  const w = 110;
+  const h = 30;
+  const pts = values
+    .map((v, i) => {
+      const x = (i / (values.length - 1)) * (w - 8) + 4;
+      const y = h - 4 - ((v - min) / range) * (h - 8);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0" aria-hidden="true">
+      <polyline fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" points={pts} />
+    </svg>
+  );
+}
+
 function CarsTab({
   cars,
   reports,
@@ -257,35 +290,53 @@ function CarsTab({
   if (reports.length === 0) {
     return (
       <Card title={t('account.history')} icon="list">
-        <p className="muted" style={{ margin: 0 }}>
-          {t('account.noScans')}
-        </p>
+        <p className="text-sm text-[var(--text-2)]">{t('account.noScans')}</p>
       </Card>
     );
   }
 
   return (
-    <div className="stack">
+    <div className="space-y-6">
       <Card title={t('account.cars')} icon="car">
-        <div className="stack">
-          {cars.map((car) => (
-            <div key={`${car.vin ?? ''}-${car.lastAt}`} className="list-row">
-              <div>
-                <strong>{carName(car, t('results.vehicle'))}</strong>
-                <div className="faint">
-                  {car.vin ? <span className="mono">{car.vin}</span> : null}
-                  {car.vin ? ' · ' : ''}
-                  {t('account.scans', { n: car.scans })} · {t('account.lastScan', { date: formatDateTime(locale, new Date(car.lastAt).toISOString()) })}
+        <div className="divide-y divide-[var(--border)]">
+          {cars.map((car) => {
+            const carSeries = car.vin
+              ? reports
+                  .filter((r) => r.vin === car.vin && r.soh !== null)
+                  .slice()
+                  .reverse()
+                  .map((r) => r.soh as number)
+              : [];
+            return (
+              <div key={`${car.vin ?? ''}-${car.lastAt}`} className="flex flex-wrap items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
+                <div className="min-w-0 space-y-1">
+                  <div className="font-semibold text-[var(--text)]">{carName(car, t('results.vehicle'))}</div>
+                  <div className="text-xs text-[var(--text-2)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {car.vin && <span className="mono">{car.vin}</span>}
+                    {car.vin && <span aria-hidden="true">·</span>}
+                    <span>{t('account.scans', { n: car.scans })}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{t('account.lastScan', { date: formatDateTime(locale, new Date(car.lastAt).toISOString()) })}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  {carSeries.length >= 2 && (
+                    <div className="hidden sm:flex items-center gap-2" title={t('account.sohTrend')}>
+                      <SohSparkline values={carSeries} />
+                    </div>
+                  )}
+                  {car.soh !== null && (
+                    <span className="text-lg font-bold mono text-[var(--accent)]">{formatNumber(locale, car.soh, 1)}%</span>
+                  )}
+                  <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs" onClick={() => setSharing(car)}>
+                    <Icon name="copy" size={14} />
+                    {t('passport.create')}
+                  </button>
                 </div>
               </div>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                {car.soh !== null && <span className="badge state-info">{car.soh.toFixed(1)}%</span>}
-                <button type="button" className="btn" onClick={() => setSharing(car)}>
-                  <Icon name="copy" size={16} /> {t('passport.create')}
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
 
@@ -301,30 +352,35 @@ function CarsTab({
       )}
 
       <Card title={t('account.history')} icon="list">
-        <div className="stack">
+        <div className="divide-y divide-[var(--border)]">
           {reports.map((report) => (
-            <div key={report.id} className="list-row">
-              <div>
-                <strong>{carName(report, t('results.vehicle'))}</strong>
-                <div className="faint">{formatDateTime(locale, new Date(report.scannedAt).toISOString())}</div>
+            <div key={report.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
+              <div className="min-w-0">
+                <div className="font-semibold text-sm text-[var(--text)]">{carName(report, t('results.vehicle'))}</div>
+                <div className="text-xs text-[var(--text-3)] mt-0.5">
+                  {formatDateTime(locale, new Date(report.scannedAt).toISOString())}
+                  {report.vin ? ` · ${report.vin}` : ''}
+                </div>
               </div>
-              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                {report.soh !== null && <span className="badge state-info">{report.soh.toFixed(1)}%</span>}
+
+              <div className="flex items-center gap-2.5">
+                {report.soh !== null && <span className="text-sm font-bold mono text-[var(--text)]">{formatNumber(locale, report.soh, 1)}%</span>}
                 {report.stored && (
-                  <a className="btn" href={myReportPdfUrl(report.id)} download>
-                    <Icon name="download" size={16} /> {t('account.downloadPdf')}
+                  <a className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs" href={myReportPdfUrl(report.id)} download>
+                    <Icon name="download" size={14} />
+                    {t('account.downloadPdf')}
                   </a>
                 )}
                 <button
                   type="button"
-                  className="btn btn-icon"
+                  className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
                   title={t('account.deleteScan')}
                   aria-label={t('account.deleteScan')}
                   onClick={() => {
                     if (window.confirm(t('account.deleteScanConfirm'))) void onDelete(report.id);
                   }}
                 >
-                  <Icon name="trash" size={16} />
+                  <Icon name="trash" size={15} />
                 </button>
               </div>
             </div>
@@ -359,26 +415,33 @@ function ShareForm({
 
   return (
     <Card title={t('passport.createFor', { car: carName(car, t('results.vehicle')) })} icon="copy">
-      <form className="stack" onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="pp-label">{t('passport.label')}</label>
-          <input id="pp-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
-          <span className="faint">{t('passport.labelHint')}</span>
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="space-y-1.5">
+          <label htmlFor="pp-label" className="block text-sm font-medium text-[var(--text-2)]">
+            {t('passport.label')}
+          </label>
+          <input id="pp-label" className="input-control" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+          <p className="text-xs text-[var(--text-3)]">{t('passport.labelHint')}</p>
         </div>
-        <label className="check">
-          <input type="checkbox" checked={showVin} onChange={(e) => setShowVin(e.target.checked)} />
+
+        <label className="flex items-start gap-3 text-sm text-[var(--text)] cursor-pointer">
+          <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={showVin} onChange={(e) => setShowVin(e.target.checked)} />
           <span>
             {t('passport.showVin')}
-            <span className="faint"> — {t('passport.showVinHint')}</span>
+            <span className="text-[var(--text-3)]"> — {t('passport.showVinHint')}</span>
           </span>
         </label>
-        <label className="check">
-          <input type="checkbox" checked={showCells} onChange={(e) => setShowCells(e.target.checked)} />
+
+        <label className="flex items-start gap-3 text-sm text-[var(--text)] cursor-pointer">
+          <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={showCells} onChange={(e) => setShowCells(e.target.checked)} />
           <span>{t('passport.showCells')}</span>
         </label>
-        <div className="field">
-          <label htmlFor="pp-days">{t('passport.expires')}</label>
-          <select id="pp-days" className="select" value={days} onChange={(e) => setDays(e.target.value)}>
+
+        <div className="space-y-1.5 max-w-xs">
+          <label htmlFor="pp-days" className="block text-sm font-medium text-[var(--text-2)]">
+            {t('passport.expires')}
+          </label>
+          <select id="pp-days" className="input-control" value={days} onChange={(e) => setDays(e.target.value)}>
             <option value="">{t('passport.expires.never')}</option>
             {[7, 30, 90, 365].map((n) => (
               <option key={n} value={n}>
@@ -387,11 +450,13 @@ function ShareForm({
             ))}
           </select>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            <Icon name="check" size={16} /> {t('passport.create')}
+
+        <div className="flex flex-wrap gap-2.5 pt-2">
+          <button type="submit" className="btn-base btn-primary" disabled={busy}>
+            <Icon name="check" size={16} />
+            {t('passport.create')}
           </button>
-          <button type="button" className="btn" onClick={onCancel}>
+          <button type="button" className="btn-base btn-secondary" onClick={onCancel}>
             {t('common.cancel')}
           </button>
         </div>
@@ -415,37 +480,47 @@ function PassportsTab({
   if (passports.length === 0) {
     return (
       <Card title={t('passport.shared')} icon="copy">
-        <p className="muted" style={{ margin: 0 }}>
-          {t('passport.none')}
-        </p>
+        <p className="text-sm text-[var(--text-2)]">{t('passport.none')}</p>
       </Card>
     );
   }
 
   return (
-    <div className="stack">
+    <div className="space-y-5">
       {passports.map((passport) => {
         const expired = passport.expiresAt !== null && passport.expiresAt <= Date.now();
         return (
-          <Card key={passport.id} title={passport.label || passport.vin || passport.slug} icon="copy">
-            <div className="stack">
-              <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className={`badge ${passport.live ? 'state-good' : 'state-bad'}`}>
-                  {passport.live ? t('passport.live') : expired ? t('passport.expired') : t('passport.off')}
-                </span>
-                <span className="faint">{t('passport.scans', { n: passport.reportCount })}</span>
-                <span className="faint">
+          <Card
+            key={passport.id}
+            title={passport.label || passport.vin || passport.slug}
+            icon="copy"
+            actions={
+              <StatusText tone={passport.live ? 'good' : 'bad'}>
+                {passport.live ? t('passport.live') : expired ? t('passport.expired') : t('passport.off')}
+              </StatusText>
+            }
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-3)]">
+                <span>{t('passport.scans', { n: passport.reportCount })}</span>
+                <span aria-hidden="true">·</span>
+                <span>
                   {passport.views > 0
                     ? `${t('passport.views', { n: passport.views })}${passport.lastViewedAt ? ` · ${formatDateTime(locale, new Date(passport.lastViewedAt).toISOString())}` : ''}`
                     : t('passport.neverViewed')}
                 </span>
               </div>
 
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <input className="input mono" readOnly value={passport.url} onFocus={(e) => e.currentTarget.select()} style={{ flex: '1 1 240px' }} />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  className="input-control mono flex-1 min-w-[220px]"
+                  readOnly
+                  value={passport.url}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
                 <button
                   type="button"
-                  className="btn"
+                  className="btn-base btn-secondary"
                   onClick={() => {
                     void navigator.clipboard?.writeText(passport.url).then(() => {
                       setCopied(passport.id);
@@ -453,35 +528,50 @@ function PassportsTab({
                     });
                   }}
                 >
-                  <Icon name="copy" size={16} /> {copied === passport.id ? t('passport.copied') : t('passport.copy')}
+                  <Icon name={copied === passport.id ? 'check' : 'copy'} size={15} />
+                  {copied === passport.id ? t('passport.copied') : t('passport.copy')}
                 </button>
-                <a className="btn" href={passport.url} target="_blank" rel="noreferrer">
-                  <Icon name="external" size={16} /> {t('passport.open')}
+                <a className="btn-base btn-secondary" href={passport.url} target="_blank" rel="noreferrer">
+                  <Icon name="external" size={15} />
+                  {t('passport.open')}
                 </a>
               </div>
 
-              <label className="check">
-                <input type="checkbox" checked={passport.showVin} onChange={(e) => void onChange(passport.id, { showVin: e.target.checked })} />
-                <span>{t('passport.showVin')}</span>
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={passport.showCells} onChange={(e) => void onChange(passport.id, { showCells: e.target.checked })} />
-                <span>{t('passport.showCells')}</span>
-              </label>
+              <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
+                <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[var(--accent)]"
+                    checked={passport.showVin}
+                    onChange={(e) => void onChange(passport.id, { showVin: e.target.checked })}
+                  />
+                  <span>{t('passport.showVin')}</span>
+                </label>
+                <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[var(--accent)]"
+                    checked={passport.showCells}
+                    onChange={(e) => void onChange(passport.id, { showCells: e.target.checked })}
+                  />
+                  <span>{t('passport.showCells')}</span>
+                </label>
+              </div>
 
-              <div className="row" style={{ gap: 8 }}>
-                <button type="button" className="btn" onClick={() => void onChange(passport.id, { revoked: passport.revokedAt === null })}>
-                  <Icon name={passport.revokedAt === null ? 'lock' : 'eye'} size={16} />
+              <div className="flex flex-wrap gap-2.5 pt-2 border-t border-[var(--border)]">
+                <button type="button" className="btn-base btn-secondary" onClick={() => void onChange(passport.id, { revoked: passport.revokedAt === null })}>
+                  <Icon name={passport.revokedAt === null ? 'lock' : 'eye'} size={15} />
                   {passport.revokedAt === null ? t('passport.revoke') : t('passport.enable')}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-danger"
+                  className="btn-base btn-danger"
                   onClick={() => {
                     if (window.confirm(t('passport.deleteConfirm'))) void onDelete(passport.id);
                   }}
                 >
-                  <Icon name="trash" size={16} /> {t('passport.delete')}
+                  <Icon name="trash" size={15} />
+                  {t('passport.delete')}
                 </button>
               </div>
             </div>
@@ -526,34 +616,74 @@ function SettingsTab({
   };
 
   return (
-    <div className="stack">
-      <Card title={t('account.settings')} icon="gear">
-        <form
-          className="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void guard(async () => {
-              const result = await updateProfile({ name: name.trim() || null, locale });
-              onUser(result.user);
-              onNotice('account.saved');
-            });
-          }}
-        >
-          <div className="field">
-            <label htmlFor="set-name">{t('account.name')}</label>
-            <input id="set-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-          </div>
-          <div className="row">
-            <button type="submit" className="btn btn-primary">
-              <Icon name="check" size={16} /> {t('account.saved').replace('.', '')}
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div className="space-y-6">
+        <Card title={t('account.settings')} icon="gear">
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void guard(async () => {
+                const result = await updateProfile({ name: name.trim() || null, locale });
+                onUser(result.user);
+                onNotice('account.saved');
+              });
+            }}
+          >
+            <div className="space-y-1.5">
+              <label htmlFor="set-name" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('account.name')}
+              </label>
+              <input id="set-name" className="input-control" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+            </div>
+            <button type="submit" className="btn-base btn-primary">
+              <Icon name="check" size={15} />
+              {t('account.saved').replace('.', '')}
             </button>
-          </div>
-        </form>
-      </Card>
+          </form>
+        </Card>
+
+        <Card title={t('account.delete')} icon="trash">
+          <p className="text-sm text-[var(--text-2)] mb-4">{t('account.deleteHint')}</p>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!window.confirm(t('account.deleteConfirm'))) return;
+              void guard(async () => {
+                await closeAccount(user.hasPassword ? confirmPassword : undefined);
+                onUser(null);
+                onNavigate('/');
+              });
+            }}
+          >
+            {user.hasPassword && (
+              <div className="space-y-1.5">
+                <label htmlFor="del-password" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('account.password')}
+                </label>
+                <input
+                  id="del-password"
+                  className="input-control"
+                  type="password"
+                  autoComplete="current-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </div>
+            )}
+            <button type="submit" className="btn-base btn-danger">
+              <Icon name="trash" size={15} />
+              {t('account.delete')}
+            </button>
+          </form>
+        </Card>
+      </div>
 
       <Card title={t('account.security')} icon="lock">
         <form
-          className="stack"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
             void guard(async () => {
@@ -566,21 +696,33 @@ function SettingsTab({
           }}
         >
           {!user.hasPassword && user.providers.length > 0 && (
-            <p className="faint" style={{ margin: 0 }}>
+            <p className="text-sm text-[var(--text-2)]">
               {t('account.setPasswordHint', { providers: user.providers.map((p) => t(`account.provider.${p}` as MessageKey)).join(', ') })}
             </p>
           )}
           {user.hasPassword && (
-            <div className="field">
-              <label htmlFor="set-current">{t('account.passwordCurrent')}</label>
-              <input id="set-current" className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+            <div className="space-y-1.5">
+              <label htmlFor="set-current" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('account.passwordCurrent')}
+              </label>
+              <input
+                id="set-current"
+                className="input-control"
+                type="password"
+                autoComplete="current-password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                required
+              />
             </div>
           )}
-          <div className="field">
-            <label htmlFor="set-next">{t('account.passwordNew')}</label>
+          <div className="space-y-1.5">
+            <label htmlFor="set-next" className="block text-sm font-medium text-[var(--text-2)]">
+              {t('account.passwordNew')}
+            </label>
             <input
               id="set-next"
-              className="input"
+              className="input-control"
               type="password"
               autoComplete="new-password"
               value={next}
@@ -588,58 +730,26 @@ function SettingsTab({
               minLength={minLength}
               required
             />
-            <span className="faint">{t('account.minLength', { n: minLength })}</span>
+            <p className="text-xs text-[var(--text-3)]">{t('account.minLength', { n: minLength })}</p>
           </div>
-          <div className="row">
-            <button type="submit" className="btn btn-primary">
-              {t(user.hasPassword ? 'account.changePassword' : 'account.setPassword')}
-            </button>
-          </div>
+          <button type="submit" className="btn-base btn-primary">
+            {t(user.hasPassword ? 'account.changePassword' : 'account.setPassword')}
+          </button>
         </form>
 
-        <hr className="rule" />
-        <p className="faint" style={{ marginTop: 0 }}>
-          {t('account.signOutAllHint')}
-        </p>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            void signOutEverywhere().then(() => onUser(null));
-          }}
-        >
-          <Icon name="logout" size={16} /> {t('account.signOutAll')}
-        </button>
-      </Card>
-
-      <Card title={t('account.delete')} icon="trash">
-        <p className="faint" style={{ marginTop: 0 }}>
-          {t('account.deleteHint')}
-        </p>
-        <form
-          className="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!window.confirm(t('account.deleteConfirm'))) return;
-            void guard(async () => {
-              await closeAccount(user.hasPassword ? confirmPassword : undefined);
-              onUser(null);
-              onNavigate('/');
-            });
-          }}
-        >
-          {user.hasPassword && (
-            <div className="field">
-              <label htmlFor="del-password">{t('account.password')}</label>
-              <input id="del-password" className="input" type="password" autoComplete="current-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
-            </div>
-          )}
-          <div className="row">
-            <button type="submit" className="btn btn-danger">
-              <Icon name="trash" size={16} /> {t('account.delete')}
-            </button>
-          </div>
-        </form>
+        <div className="mt-6 pt-5 border-t border-[var(--border)] space-y-3">
+          <p className="text-xs text-[var(--text-2)]">{t('account.signOutAllHint')}</p>
+          <button
+            type="button"
+            className="btn-base btn-secondary"
+            onClick={() => {
+              void signOutEverywhere().then(() => onUser(null));
+            }}
+          >
+            <Icon name="logout" size={15} />
+            {t('account.signOutAll')}
+          </button>
+        </div>
       </Card>
     </div>
   );

@@ -370,6 +370,16 @@ export const en = {
   'tier.detailLocked': 'Cell detail is part of the full report.',
   'tier.codeTitle': 'Signed in with an access code',
   'tier.codeBody': 'Reports are saved in this workshop\u2019s shared history.',
+  'scan.copyLog': 'Copy log',
+  'scan.copiedLog': 'Copied',
+  'prepare.checklist': 'Pre-scan checklist',
+  'results.overview': 'Overview',
+  'results.tab.all': 'All data',
+  'results.tab.cells': 'Cells & Temps',
+  'results.tab.diagnostics': 'Vehicle & Charging',
+  'results.cellClickHint': 'Hover or tap any cell bar to inspect voltage and pack delta.',
+  'account.sohTrend': 'SOH trend',
+  'common.menu': 'Menu',
 } as const;
 
 export type MessageKey = keyof typeof en;

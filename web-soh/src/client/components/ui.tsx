@@ -32,26 +32,62 @@ const PATHS = {
   pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   plus: 'M12 5v14M5 12h14',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  close: 'M18 6L6 18M6 6l12 12',
 } as const;
+
 export type IconName = keyof typeof PATHS;
 
-export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+export function Icon({ name, size = 18, className = '' }: { name: IconName; size?: number; className?: string }) {
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      className={`shrink-0 ${className}`}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d={PATHS[name]} />
     </svg>
   );
 }
 
-export function Card({ title, icon, children, actions }: { title?: string; icon?: IconName; children: ReactNode; actions?: ReactNode }) {
+export function Card({
+  title,
+  subtitle,
+  icon,
+  children,
+  actions,
+  className = '',
+}: {
+  title?: string;
+  subtitle?: string;
+  icon?: IconName;
+  children: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className="card">
+    <section className={`surface-card p-5 sm:p-6 ${className}`}>
       {title && (
-        <div className="card-title">
-          {icon && <Icon name={icon} />}
-          <h2>{title}</h2>
-          <span className="spacer" />
-          {actions}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[var(--border)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {icon && (
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                <Icon name={icon} size={17} />
+              </span>
+            )}
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[var(--text)] leading-snug truncate">{title}</h2>
+              {subtitle && <p className="text-xs text-[var(--text-3)] mt-0.5 truncate">{subtitle}</p>}
+            </div>
+          </div>
+          {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
         </div>
       )}
       {children}
@@ -59,35 +95,84 @@ export function Card({ title, icon, children, actions }: { title?: string; icon?
   );
 }
 
-export function Banner({ kind, icon, title, children }: { kind: 'info' | 'warn' | 'bad'; icon: IconName; title?: string; children: ReactNode }) {
+export function Banner({
+  kind,
+  icon,
+  title,
+  children,
+  className = '',
+}: {
+  kind: 'info' | 'warn' | 'bad';
+  icon: IconName;
+  title?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  const styles =
+    kind === 'info'
+      ? 'bg-[var(--info-soft)] border-[color-mix(in_srgb,var(--info)_28%,transparent)] text-[var(--text)]'
+      : kind === 'warn'
+        ? 'bg-[var(--watch-soft)] border-[color-mix(in_srgb,var(--watch)_32%,transparent)] text-[var(--text)]'
+        : 'bg-[var(--bad-soft)] border-[color-mix(in_srgb,var(--bad)_32%,transparent)] text-[var(--text)]';
+
+  const iconColor = kind === 'info' ? 'text-[var(--info)]' : kind === 'warn' ? 'text-[var(--watch)]' : 'text-[var(--bad)]';
+
   return (
-    <div className={`banner banner-${kind}`} role={kind === 'info' ? 'note' : 'alert'}>
-      <Icon name={icon} />
-      <div>
-        {title && <strong>{title}. </strong>}
+    <div
+      className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed ${styles} ${className}`}
+      role={kind === 'info' ? 'note' : 'alert'}
+    >
+      <span className={`mt-0.5 shrink-0 ${iconColor}`}>
+        <Icon name={icon} size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        {title && <strong className="font-semibold text-[var(--text)]">{title}. </strong>}
         {children}
       </div>
     </div>
   );
 }
 
-export function KvList({ rows }: { rows: Row[] }) {
-  const t = useT();
-  if (rows.length === 0) return <p className="faint">{t('report.none')}</p>;
+export function StatusText({
+  tone,
+  children,
+}: {
+  tone: 'good' | 'watch' | 'bad' | 'info' | 'unknown';
+  children: ReactNode;
+}) {
+  const color =
+    tone === 'good'
+      ? 'text-[var(--good)]'
+      : tone === 'watch'
+        ? 'text-[var(--watch)]'
+        : tone === 'bad'
+          ? 'text-[var(--bad)]'
+          : tone === 'info'
+            ? 'text-[var(--info)]'
+            : 'text-[var(--text-3)]';
+  const glyph = tone === 'good' ? '●' : tone === 'watch' ? '▲' : tone === 'bad' ? '■' : tone === 'info' ? '◆' : '○';
+
   return (
-    <dl className="kv">
-      {rows.map((row) => (
-        <Pair key={row.key} label={t(row.key as MessageKey)} value={row.value} />
-      ))}
-    </dl>
+    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${color}`}>
+      <span aria-hidden="true" className="text-[10px] leading-none">
+        {glyph}
+      </span>
+      <span>{children}</span>
+    </span>
   );
 }
 
-function Pair({ label, value }: { label: string; value: string }) {
+export function KvList({ rows }: { rows: Row[] }) {
+  const t = useT();
+  if (rows.length === 0) return <p className="text-sm text-[var(--text-3)]">{t('report.none')}</p>;
   return (
-    <>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </>
+    <dl className="divide-y divide-[var(--border)]">
+      {rows.map((row) => (
+        <div key={row.key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-sm">
+          <dt className="text-[var(--text-2)]">{t(row.key as MessageKey)}</dt>
+          <dd className="font-semibold text-[var(--text)] mono text-right break-all">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

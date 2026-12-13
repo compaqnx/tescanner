@@ -1,7 +1,7 @@
 import type { MessageKey } from '../../shared/i18n';
 import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import { usePreferences } from '../app/preferences';
-import { Banner, Card, Icon } from '../components/ui';
+import { Banner, Card, Icon, StatusText } from '../components/ui';
 
 export interface Compat {
   secure: boolean;
@@ -22,7 +22,7 @@ export function detectCompat(): Compat {
   };
 }
 
-const STATUS_CLASS = { verified: 'state-good', community: 'state-info', experimental: 'state-watch' } as const;
+const STATUS_TONE = { verified: 'good', community: 'info', experimental: 'watch' } as const;
 
 interface Props {
   compat: Compat;
@@ -39,26 +39,28 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
   const usable = compat.secure && (compat.bluetooth || compat.serial);
 
   return (
-    <div className="grid grid-2">
-      <Card title={t('prepare.title')} icon="car">
-        <ol className="checklist">
-          {(['prepare.item1', 'prepare.item2', 'prepare.item3', 'prepare.item4'] as MessageKey[]).map((key, i) => (
-            <li key={key}>
-              <span className="dot">{i + 1}</span>
-              <span>{t(key)}</span>
-            </li>
-          ))}
-        </ol>
-        <div style={{ marginTop: 16 }}>
-          <Banner kind="info" icon="eye" title={t('focus.title')}>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left column: Pre-scan checklist + Browser readiness */}
+      <div className="lg:col-span-5 space-y-6">
+        <Card title={t('prepare.title')} subtitle={t('prepare.checklist')} icon="car">
+          <ol className="space-y-3.5">
+            {(['prepare.item1', 'prepare.item2', 'prepare.item3', 'prepare.item4'] as MessageKey[]).map((key, i) => (
+              <li key={key} className="flex items-start gap-3 text-sm text-[var(--text-2)] leading-relaxed">
+                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold mono text-[var(--text)]">
+                  {i + 1}
+                </span>
+                <span>{t(key)}</span>
+              </li>
+            ))}
+          </ol>
+
+          <Banner kind="info" icon="eye" title={t('focus.title')} className="mt-5">
             {t('focus.body')}
           </Banner>
-        </div>
-      </Card>
+        </Card>
 
-      <div className="stack">
         <Card title={t('compat.title')} icon="globe">
-          <ul className="compat">
+          <ul className="divide-y divide-[var(--border)]">
             {(
               [
                 ['compat.secure', compat.secure],
@@ -67,30 +69,32 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                 ['compat.wakeLock', compat.wakeLock],
               ] as Array<[MessageKey, boolean]>
             ).map(([key, ok]) => (
-              <li key={key}>
-                <span className={ok ? 'state-good' : 'state-unknown'}>
-                  <Icon name={ok ? 'check' : 'alert'} size={18} />
-                </span>
-                <span className={ok ? '' : 'muted'}>{t(key)}</span>
+              <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+                <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
+                <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
               </li>
             ))}
           </ul>
+
           {!usable && (
-            <div style={{ marginTop: 14 }}>
-              <Banner kind="warn" icon="alert">
-                {compat.ios ? t('compat.ios') : t('compat.unsupported')}
-              </Banner>
-            </div>
+            <Banner kind="warn" icon="alert" className="mt-4">
+              {compat.ios ? t('compat.ios') : t('compat.unsupported')}
+            </Banner>
           )}
         </Card>
+      </div>
 
+      {/* Right column: Vehicle profile & pack configuration */}
+      <div className="lg:col-span-7 space-y-6">
         <Card title={t('prepare.vehicle')} icon="battery">
-          <div className="stack">
-            <div className="field">
-              <label htmlFor="profile">{t('prepare.vehicle')}</label>
+          <div className="space-y-5">
+            <div>
+              <label htmlFor="profile" className="block text-sm font-medium text-[var(--text-2)] mb-2">
+                {t('prepare.vehicle')}
+              </label>
               <select
                 id="profile"
-                className="select"
+                className="input-control"
                 value={profile}
                 onChange={(event) => {
                   onProfile(event.target.value as ProfileId | 'auto');
@@ -106,34 +110,95 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
               </select>
             </div>
 
-            {info && (
-              <div className="stack" style={{ gap: 10 }}>
-                <div className="row">
-                  <span className={`badge ${STATUS_CLASS[info.status]}`}>{t(`prepare.supportStatus.${info.status}` as MessageKey)}</span>
-                  {info.years && <span className="faint">{info.years}</span>}
-                </div>
-                <div>
-                  <div className="faint" style={{ marginBottom: 6 }}>
-                    {t('prepare.coverage')}
-                  </div>
-                  <div className="chips">
-                    {info.coverage.map((key) => (
-                      <span key={key} className="chip">
-                        {t(`coverage.${key}` as MessageKey)}
+            {/* Quick interactive vehicle cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onProfile('auto');
+                  onCapacity(null);
+                }}
+                className={`text-left rounded-xl border p-3.5 transition-colors ${
+                  profile === 'auto'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
+                }`}
+              >
+                <div className="text-sm font-semibold text-[var(--text)]">{t('prepare.vehicle.auto')}</div>
+                <div className="text-xs text-[var(--text-2)] mt-0.5">Hyundai · Kia · Nissan · OBD-II</div>
+              </button>
+
+              {PROFILES.map((p) => {
+                const selected = profile === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      onProfile(p.id);
+                      onCapacity(null);
+                    }}
+                    className={`text-left rounded-xl border p-3.5 transition-colors ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-[var(--text)] truncate">
+                        {p.make === 'Any' ? p.name : p.make}
                       </span>
+                      <StatusText tone={STATUS_TONE[p.status]}>
+                        {t(`prepare.supportStatus.${p.status}` as MessageKey)}
+                      </StatusText>
+                    </div>
+                    <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">
+                      {p.name}
+                      {p.years ? ` · ${p.years}` : ''}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {info && (
+              <div className="surface-inset p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-[var(--text)]">
+                    {info.make === 'Any' ? info.name : `${info.make} — ${info.name}`}
+                    {info.years && <span className="font-normal text-[var(--text-2)]"> · {info.years}</span>}
+                  </div>
+                  <StatusText tone={STATUS_TONE[info.status]}>
+                    {t(`prepare.supportStatus.${info.status}` as MessageKey)}
+                  </StatusText>
+                </div>
+
+                <div>
+                  <div className="text-xs font-medium text-[var(--text-3)] mb-2">{t('prepare.coverage')}</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5">
+                    {info.coverage.map((key) => (
+                      <div key={key} className="flex items-center gap-1.5 text-xs text-[var(--text)]">
+                        <span className="text-[var(--good)]">
+                          <Icon name="check" size={13} />
+                        </span>
+                        <span>{t(`coverage.${key}` as MessageKey)}</span>
+                      </div>
                     ))}
                   </div>
                 </div>
-                {info.note && <p className="faint">{info.note}</p>}
+
+                {info.note && <p className="text-xs text-[var(--text-2)] leading-relaxed">{info.note}</p>}
               </div>
             )}
 
             {info && info.capacitiesKwh.length > 0 && (
-              <div className="field">
-                <label htmlFor="capacity">{t('prepare.capacity')}</label>
+              <div className="space-y-1.5">
+                <label htmlFor="capacity" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('prepare.capacity')}
+                </label>
                 <select
                   id="capacity"
-                  className="select"
+                  className="input-control"
                   value={capacity ?? ''}
                   onChange={(event) => onCapacity(event.target.value ? Number(event.target.value) : null)}
                 >
@@ -144,15 +209,16 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                     </option>
                   ))}
                 </select>
-                <span className="faint">{t('prepare.capacity.hint')}</span>
+                <p className="text-xs text-[var(--text-3)]">{t('prepare.capacity.hint')}</p>
               </div>
             )}
           </div>
         </Card>
 
-        <div className="actions">
-          <button type="button" className="btn btn-primary btn-lg" onClick={onContinue}>
-            {t('common.continue')} <Icon name="play" size={16} />
+        <div className="flex justify-end">
+          <button type="button" className="btn-base btn-primary !min-h-[46px] !px-6 text-base w-full sm:w-auto" onClick={onContinue}>
+            {t('common.continue')}
+            <Icon name="play" size={16} />
           </button>
         </div>
       </div>

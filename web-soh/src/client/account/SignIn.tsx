@@ -1,8 +1,3 @@
-/**
- * Sign in, create an account, or ask for a new password — one card that
- * switches between those modes. Used on the account page and offered on the
- * access-code screen, so there is only one place to get these forms right.
- */
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import {
@@ -21,10 +16,6 @@ import { Banner, Icon } from '../components/ui';
 
 export type SignInMode = 'signIn' | 'signUp' | 'forgot' | 'reset';
 
-/**
- * The providers' own marks. Google and Apple both require their real logo on
- * the sign-in button, so these cannot come from the app's stroked icon set.
- */
 function ProviderMark({ provider }: { provider: Provider }) {
   if (provider === 'apple') {
     return (
@@ -43,7 +34,6 @@ function ProviderMark({ provider }: { provider: Provider }) {
   );
 }
 
-/** Turns a server answer into wording the person can act on. */
 export function messageFor(error: unknown, t: (key: MessageKey, params?: Record<string, string | number>) => string, minLength: number): string {
   if (!(error instanceof ApiError)) return t('results.downloadFailed', { message: (error as Error)?.message ?? '' });
   switch (error.code) {
@@ -123,32 +113,45 @@ export function SignIn({
   };
 
   return (
-    <form className="card auth-card stack" onSubmit={submit}>
-      <div className="card-title" style={{ marginBottom: 0 }}>
-        <Icon name={mode === 'signUp' ? 'plus' : 'lock'} />
-        <h2>{title ?? t(heading[mode])}</h2>
+    <form className="surface-card w-full p-6 sm:p-8 space-y-5" onSubmit={submit}>
+      <div className="flex items-center gap-3">
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+          <Icon name={mode === 'signUp' ? 'plus' : 'lock'} size={20} />
+        </span>
+        <h1 className="text-xl font-bold text-[var(--text)]">{title ?? t(heading[mode])}</h1>
       </div>
 
       {mode === 'signIn' && accounts.providers.length > 0 && (
-        <>
-          <div className="stack" style={{ gap: 8 }}>
+        <div className="space-y-4">
+          <div className="space-y-2.5">
             {accounts.providers.map((provider) => (
-              <button key={provider} type="button" className="btn btn-lg" onClick={() => startProviderSignIn(provider)}>
+              <button
+                key={provider}
+                type="button"
+                className="btn-base btn-secondary w-full !min-h-[44px]"
+                onClick={() => startProviderSignIn(provider)}
+              >
                 <ProviderMark provider={provider} />
                 {t('account.continueWith', { provider: t(`account.provider.${provider}` as MessageKey) })}
               </button>
             ))}
           </div>
-          <div className="divider-text">{t('account.or')}</div>
-        </>
+          <div className="flex items-center gap-3 text-xs text-[var(--text-3)]">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span>{t('account.or')}</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+        </div>
       )}
 
       {mode !== 'reset' && (
-        <div className="field">
-          <label htmlFor="ac-email">{t('account.email')}</label>
+        <div className="space-y-1.5">
+          <label htmlFor="ac-email" className="block text-sm font-medium text-[var(--text-2)]">
+            {t('account.email')}
+          </label>
           <input
             id="ac-email"
-            className="input"
+            className="input-control"
             type="email"
             autoComplete="email"
             inputMode="email"
@@ -162,18 +165,22 @@ export function SignIn({
       )}
 
       {mode === 'signUp' && (
-        <div className="field">
-          <label htmlFor="ac-name">{t('account.name')}</label>
-          <input id="ac-name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        <div className="space-y-1.5">
+          <label htmlFor="ac-name" className="block text-sm font-medium text-[var(--text-2)]">
+            {t('account.name')}
+          </label>
+          <input id="ac-name" className="input-control" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         </div>
       )}
 
       {mode !== 'forgot' && (
-        <div className="field">
-          <label htmlFor="ac-password">{mode === 'signIn' ? t('account.password') : t('account.passwordNew')}</label>
+        <div className="space-y-1.5">
+          <label htmlFor="ac-password" className="block text-sm font-medium text-[var(--text-2)]">
+            {mode === 'signIn' ? t('account.password') : t('account.passwordNew')}
+          </label>
           <input
             id="ac-password"
-            className="input"
+            className="input-control"
             type="password"
             autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
             value={password}
@@ -183,11 +190,11 @@ export function SignIn({
             maxLength={200}
             autoFocus={mode === 'reset'}
           />
-          {mode !== 'signIn' && <span className="faint">{t('account.minLength', { n: minLength })}</span>}
+          {mode !== 'signIn' && <p className="text-xs text-[var(--text-3)]">{t('account.minLength', { n: minLength })}</p>}
         </div>
       )}
 
-      {mode === 'forgot' && <p className="faint" style={{ margin: 0 }}>{t('account.forgotHint')}</p>}
+      {mode === 'forgot' && <p className="text-sm text-[var(--text-2)]">{t('account.forgotHint')}</p>}
 
       {error && (
         <Banner kind="bad" icon="alert">
@@ -200,25 +207,25 @@ export function SignIn({
         </Banner>
       )}
 
-      <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>
+      <button type="submit" className="btn-base btn-primary w-full !min-h-[44px]" disabled={busy}>
         {t(mode === 'forgot' ? 'account.send' : heading[mode])}
       </button>
 
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
         {mode === 'signIn' && (
           <>
-            <button type="button" className="link-btn" onClick={() => onMode('signUp')}>
+            <button type="button" className="text-[var(--accent)] font-medium hover:underline underline-offset-4" onClick={() => onMode('signUp')}>
               {t('account.noAccount')} {t('account.signUp')}
             </button>
             {accounts.canSendMail && (
-              <button type="button" className="link-btn" onClick={() => onMode('forgot')}>
+              <button type="button" className="text-[var(--text-2)] hover:text-[var(--text)] hover:underline underline-offset-4" onClick={() => onMode('forgot')}>
                 {t('account.forgot')}
               </button>
             )}
           </>
         )}
         {mode !== 'signIn' && (
-          <button type="button" className="link-btn" onClick={() => onMode('signIn')}>
+          <button type="button" className="text-[var(--accent)] font-medium hover:underline underline-offset-4" onClick={() => onMode('signIn')}>
             {t('account.haveAccount')} {t('account.signIn')}
           </button>
         )}
