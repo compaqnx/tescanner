@@ -4,6 +4,8 @@ import type { EventRecord } from '../server/store/events';
 import type { ReportRecord } from '../server/store/reports';
 import type { Settings } from '../server/store/settings';
 import type { Stats } from '../server/store/stats';
+import type { UserRecord } from '../server/store/users';
+import type { VisitStats } from '../server/store/visits';
 
 export type { AccessCode, EventRecord, ReportRecord, Settings, Stats };
 
@@ -56,13 +58,28 @@ const query = (params: Record<string, string | number | undefined>) => {
   return text ? `?${text}` : '';
 };
 
+/** An account as the admin area sees it: the record plus how much it is used. */
+export interface AdminUser extends UserRecord {
+  reports: number;
+  lastReportAt: number | null;
+}
+
 export const adminApi = {
   session: () => call<{ configured: boolean; authenticated: boolean }>('GET', '/session'),
   login: (password: string) => call<{ authenticated: boolean }>('POST', '/session', { password }),
   logout: () => call<void>('DELETE', '/session'),
   changePassword: (current: string, next: string) => call<{ ok: true }>('POST', '/password', { current, next }),
 
-  stats: (days: number) => call<Stats & { activeCodes: number }>('GET', `/stats${query({ days })}`),
+  stats: (days: number) =>
+    call<Stats & { activeCodes: number; visits: VisitStats; users: { total: number; created: number; blocked: number }; accountsEnabled: boolean }>(
+      'GET',
+      `/stats${query({ days })}`,
+    ),
+
+  users: (params: { q?: string; limit?: number; offset?: number }) => call<{ items: AdminUser[]; total: number }>('GET', `/users${query(params)}`),
+  setUserBlocked: (id: number, blocked: boolean) => call<AdminUser>('PATCH', `/users/${id}`, { blocked }),
+  deleteUser: (id: number) => call<void>('DELETE', `/users/${id}`),
+  resetLink: (id: number) => call<{ url: string; expiresInMinutes: number }>('POST', `/users/${id}/reset-link`),
   system: () => call<SystemInfo>('GET', '/system'),
 
   codes: () => call<{ items: AccessCode[] }>('GET', '/codes'),

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import type { ProfileId } from '../../shared/profiles';
-import { getSession, logout, type SessionInfo } from '../api';
+import { AccountPage } from '../account/AccountPage';
+import { getSession, logout, signOutAccount, type AccountUser, type SessionInfo } from '../api';
 import { Header } from '../components/Header';
 import { Banner, Icon } from '../components/ui';
 import type { Transport } from '../obd/transport/types';
@@ -22,9 +23,26 @@ const STEP_KEYS: Record<Step, MessageKey> = {
   results: 'steps.results',
 };
 
+/** The two pages this app has. No router: one is the scanner, one the account. */
+function usePath(): [string, (path: string) => void] {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const go = (next: string) => {
+    window.history.pushState(null, '', next);
+    setPath(next.split('?')[0]!);
+    window.scrollTo({ top: 0 });
+  };
+  return [path, go];
+}
+
 export function App() {
   const { t, locale } = usePreferences();
   const [session, setSession] = useState<SessionInfo | null>(null);
+  const [path, go] = usePath();
   const [step, setStep] = useState<Step>('prepare');
   const [profile, setProfile] = useState<ProfileId | 'auto'>('auto');
   const [capacity, setCapacity] = useState<number | null>(null);
@@ -34,8 +52,20 @@ export function App() {
   useEffect(() => {
     getSession()
       .then(setSession)
-      // Service unreachable: still allow scanning; the PDF download will report the error.
-      .catch(() => setSession({ authRequired: false, authenticated: true, company: null }));
+      // Service unreachable: still allow scanning; saving and the PDF will
+      // report the error themselves.
+      .catch(() =>
+        setSession({
+          authRequired: false,
+          authenticated: true,
+          company: null,
+          tier: 'code',
+          entitlements: { pdf: true, store: true, history: false, passport: false, detail: true },
+          accounts: { enabled: false, providers: [], canSendMail: false, passwordMinLength: 10 },
+          user: null,
+          code: null,
+        }),
+      );
   }, []);
 
   useEffect(() => {
@@ -46,18 +76,41 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
 
+  const onUser = (user: AccountUser | null) => {
+    // The tier changes with the account, so the whole session is read again.
+    setSession((current) => (current ? { ...current, user, tier: user ? 'user' : current.code ? 'code' : 'visitor' } : current));
+    getSession().then(setSession).catch(() => undefined);
+  };
+
   if (!session) return null;
   const maintenance = session.maintenance ? (
     <Banner kind="warn" icon="alert" title={t('app.maintenance')}>
       {session.maintenance === 'maintenance' ? '' : session.maintenance}
     </Banner>
   ) : null;
+  const nav = { path, go, accounts: session.accounts.enabled, signedIn: Boolean(session.user) };
+
+  if (path === '/account') {
+    return (
+      <div className="app">
+        <Header company={session.company} nav={nav} />
+        {maintenance}
+        <main>
+          <AccountPage session={session} onUser={onUser} onNavigate={go} />
+        </main>
+      </div>
+    );
+  }
+
   if (session.authRequired && !session.authenticated) {
     return (
       <div className="app">
-        <Header company={session.company} />
+        <Header company={session.company} nav={nav} />
         {maintenance}
-        <AuthGate onAuthenticated={() => setSession({ ...session, authenticated: true })} />
+        <AuthGate
+          accounts={session.accounts}
+          onAuthenticated={() => getSession().then(setSession).catch(() => setSession({ ...session, authenticated: true }))}
+        />
       </div>
     );
   }
@@ -70,15 +123,19 @@ export function App() {
     scan.reset();
     setStep('prepare');
   };
-  const signOut = session.authRequired
+  const signOut = session.user
     ? () => {
-        void logout().then(() => setSession({ ...session, authenticated: false }));
+        void signOutAccount().then(() => onUser(null));
       }
-    : undefined;
+    : session.authRequired
+      ? () => {
+          void logout().then(() => setSession({ ...session, authenticated: false }));
+        }
+      : undefined;
 
   return (
     <div className="app">
-      <Header company={session.company} onLogout={signOut} />
+      <Header company={session.company} onLogout={signOut} nav={nav} />
       {maintenance}
 
       {step === 'prepare' && (
@@ -127,7 +184,7 @@ export function App() {
             }}
           />
         )}
-        {step === 'results' && scan.state && <ResultsPanel report={scan.state.report} onNewScan={newScan} />}
+        {step === 'results' && scan.state && <ResultsPanel report={scan.state.report} onNewScan={newScan} session={session} onNavigate={go} />}
       </main>
 
       <footer className="footer">

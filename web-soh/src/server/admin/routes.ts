@@ -136,7 +136,58 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
       // ---------------------------------------------------------- overview
       admin.get('/stats', async (request) => {
         const days = Math.min(Math.max(Number((request.query as { days?: string }).days) || 30, 1), 365);
-        return { ...store.stats(days), activeCodes: store.codes.countActive() };
+        return {
+          ...store.stats(days),
+          activeCodes: store.codes.countActive(),
+          visits: store.visits.stats(days),
+          users: store.users.counts(Date.now() - days * 86_400_000),
+          accountsEnabled: config.accountsEnabled,
+        };
+      });
+
+      // ------------------------------------------------------------- accounts
+
+      admin.get('/users', async (request) => {
+        const query = z
+          .object({ q: z.string().max(80).optional(), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).optional() })
+          .parse(request.query);
+        const { items, total } = store.users.list(query);
+        return { total, items: items.map((user) => ({ ...user, ...store.users.activity(user.id) })) };
+      });
+
+      admin.patch('/users/:id', async (request, reply) => {
+        const id = Number((request.params as { id: string }).id);
+        const parsed = z.strictObject({ blocked: z.boolean() }).safeParse(request.body);
+        if (!parsed.success) return reply.code(400).send({ error: 'invalid request' });
+        const user = store.users.setBlocked(id, parsed.data.blocked);
+        if (!user) return reply.code(404).send({ error: 'not found' });
+        audit(request, `Account ${parsed.data.blocked ? 'blocked' : 'unblocked'}: ${user.email}`, { userId: id });
+        return user;
+      });
+
+      admin.delete('/users/:id', async (request, reply) => {
+        const id = Number((request.params as { id: string }).id);
+        const user = store.users.byId(id);
+        if (!user) return reply.code(404).send({ error: 'not found' });
+        // Their own scans go with the account, as they do when they close it.
+        for (const report of store.reports.list({ userId: id, limit: 1000 }).items) store.reports.deleteOwned(id, report.id);
+        store.users.delete(id);
+        audit(request, `Account deleted: ${user.email}`, { userId: id });
+        return reply.code(204).send();
+      });
+
+      /**
+       * A one-time password link for an account, for when the service cannot
+       * send e-mail. Handing it out means taking over that account, so it is
+       * written to the audit log.
+       */
+      admin.post('/users/:id/reset-link', async (request, reply) => {
+        const id = Number((request.params as { id: string }).id);
+        const user = store.users.byId(id);
+        if (!user) return reply.code(404).send({ error: 'not found' });
+        const token = store.users.issueToken(id, 'reset', 3600_000);
+        audit(request, `Password reset link issued for ${user.email}`, { userId: id });
+        return { url: `${config.publicUrl || ''}/account?reset=${token}`, expiresInMinutes: 60 };
       });
 
       admin.get('/system', async () => {

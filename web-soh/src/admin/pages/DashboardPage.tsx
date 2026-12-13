@@ -46,12 +46,33 @@ export function DashboardPage() {
             <Tile label={t('dash.logins')} value={fmtNumber(locale, s.totals.logins)} />
             <Tile label={t('dash.failedLogins')} value={fmtNumber(locale, s.totals.failedLogins)} tone={s.totals.failedLogins > 10 ? 'bad' : undefined} />
             <Tile label={t('dash.activeCodes')} value={fmtNumber(locale, s.activeCodes)} />
+            <Tile label={t('dash.visitors')} value={fmtNumber(locale, s.visits.totals.visitors)} />
+            <Tile label={t('dash.visitorsScanned')} value={fmtNumber(locale, s.visits.totals.scanned)} />
+            {s.accountsEnabled && <Tile label={t('dash.users')} value={fmtNumber(locale, s.users.total)} />}
+            {s.accountsEnabled && <Tile label={t('dash.newUsers')} value={fmtNumber(locale, s.users.created)} />}
             <Tile label={t('dash.avgSoh')} value={s.avgSoh === null ? t('common.none') : `${fmtNumber(locale, s.avgSoh, 1)} %`} />
             <Tile label={t('dash.errors')} value={fmtNumber(locale, s.totals.errors)} tone={s.totals.errors > 0 ? 'bad' : undefined} />
           </div>
 
           <Card title={t('dash.activity')} icon="chart">
             <ActivityChart perDay={s.perDay} />
+          </Card>
+
+          <Card
+            title={t('dash.visits')}
+            icon="eye"
+            actions={
+              <span className="faint">
+                {s.visits.conversion.scanned === null
+                  ? t('dash.noData')
+                  : t('dash.conversion', { scanned: s.visits.conversion.scanned, reported: s.visits.conversion.reported ?? 0 })}
+              </span>
+            }
+          >
+            <p className="faint" style={{ marginTop: 0 }}>
+              {t('dash.visitsHint')}
+            </p>
+            <VisitChart perDay={s.visits.perDay} />
           </Card>
 
           <div className="grid grid-2">
@@ -210,6 +231,28 @@ function ActivityChart({ perDay }: { perDay: Stats['perDay'] }) {
           <i className="sw bar-failures" /> {t('dash.legend.failures')}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** Unique visitors per day, and how many of them completed a scan. */
+function VisitChart({ perDay }: { perDay: Array<{ date: string; visitors: number; scanned: number }> }) {
+  const t = useAdminT();
+  const { locale } = usePreferences();
+  const peak = Math.max(1, ...perDay.map((d) => d.visitors));
+  return (
+    <div className="chart" role="img" aria-label={t('dash.visits')}>
+      {perDay.map((day) => (
+        <div className="chart-col" key={day.date} title={`${day.date}: ${day.visitors} / ${day.scanned}`}>
+          <div className="chart-stack">
+            <span className="chart-bar" style={{ height: `${(day.visitors / peak) * 100}%`, background: 'var(--accent-2)' }} />
+            <span className="chart-bar" style={{ height: `${(day.scanned / peak) * 100}%`, background: 'var(--accent)' }} />
+          </div>
+        </div>
+      ))}
+      <span className="sr-only">
+        {perDay.map((day) => `${day.date}: ${fmtNumber(locale, day.visitors)}`).join(', ')}
+      </span>
     </div>
   );
 }

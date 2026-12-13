@@ -146,6 +146,14 @@ export class UserStore {
     return { items, total };
   }
 
+  /** For the admin dashboard: how many accounts there are, and how many are new. */
+  counts(since: number): { total: number; created: number; blocked: number } {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS total, SUM(created_at >= ?) AS created, SUM(blocked_at IS NOT NULL) AS blocked FROM users')
+      .get(since) as { total: number; created: number | null; blocked: number | null };
+    return { total: Number(row.total), created: Number(row.created ?? 0), blocked: Number(row.blocked ?? 0) };
+  }
+
   /** How many scans this account has, and when the last one was. */
   activity(id: number): { reports: number; lastReportAt: number | null } {
     const row = this.db.prepare('SELECT COUNT(*) AS n, MAX(ts) AS last FROM reports WHERE user_id = ?').get(id) as { n: number; last: number | null };

@@ -12,7 +12,14 @@ const LOCALES: Array<{ id: Locale; label: string }> = [
   { id: 'ro', label: 'RO' },
 ];
 
-export function Header({ company, onLogout }: { company: string | null; onLogout?: () => void }) {
+export interface HeaderNav {
+  path: string;
+  go(path: string): void;
+  accounts: boolean;
+  signedIn: boolean;
+}
+
+export function Header({ company, onLogout, nav }: { company: string | null; onLogout?: () => void; nav?: HeaderNav }) {
   const { t, theme, setTheme, locale, setLocale } = usePreferences();
   return (
     <header className="header">
@@ -26,6 +33,16 @@ export function Header({ company, onLogout }: { company: string | null; onLogout
         </div>
       </div>
       <div className="toolbar">
+        {nav?.accounts && (
+          <div className="segmented" role="group" aria-label={t('nav.account')}>
+            <button type="button" aria-pressed={nav.path !== '/account'} onClick={() => nav.go('/')}>
+              {t('nav.scanner')}
+            </button>
+            <button type="button" aria-pressed={nav.path === '/account'} onClick={() => nav.go('/account')}>
+              {nav.signedIn ? t('nav.account') : t('account.signIn')}
+            </button>
+          </div>
+        )}
         <div className="segmented" role="group" aria-label={t('common.language')}>
           {LOCALES.map((item) => (
             <button key={item.id} type="button" aria-pressed={locale === item.id} onClick={() => setLocale(item.id)}>

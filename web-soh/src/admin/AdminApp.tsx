@@ -9,11 +9,13 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LogsPage } from './pages/LogsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UsersPage } from './pages/UsersPage';
 
-type Page = 'dashboard' | 'codes' | 'reports' | 'logs' | 'settings';
+type Page = 'dashboard' | 'codes' | 'users' | 'reports' | 'logs' | 'settings';
 const PAGES: Array<{ id: Page; key: AdminKey; icon: IconName }> = [
   { id: 'dashboard', key: 'nav.dashboard', icon: 'chart' },
   { id: 'codes', key: 'nav.codes', icon: 'key' },
+  { id: 'users', key: 'nav.users', icon: 'car' },
   { id: 'reports', key: 'nav.reports', icon: 'battery' },
   { id: 'logs', key: 'nav.logs', icon: 'list' },
   { id: 'settings', key: 'nav.settings', icon: 'gear' },
@@ -84,6 +86,7 @@ export function AdminApp() {
       <main>
         {page === 'dashboard' && <DashboardPage />}
         {page === 'codes' && <CodesPage />}
+        {page === 'users' && <UsersPage />}
         {page === 'reports' && <ReportsPage />}
         {page === 'logs' && <LogsPage />}
         {page === 'settings' && <SettingsPage />}

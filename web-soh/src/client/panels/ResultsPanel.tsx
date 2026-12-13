@@ -6,11 +6,12 @@ import { applyOperatorInput, type OperatorInput } from '../../shared/operator';
 import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
 import { checkVin } from '../../shared/vin';
-import { downloadReportPdf, saveScan } from '../api';
+import { downloadReportPdf, saveScan, type SessionInfo } from '../api';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
 import { Gauge } from '../components/Gauge';
 import { Banner, Card, Icon, KvList } from '../components/ui';
+import { VISITOR_LOCKED } from '../../shared/tiers';
 
 const VERDICT_COLOR: Record<Verdict, string> = {
   excellent: 'var(--good)',
@@ -21,7 +22,17 @@ const VERDICT_COLOR: Record<Verdict, string> = {
   unknown: 'var(--text-3)',
 };
 
-export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanReport; onNewScan(): void }) {
+export function ResultsPanel({
+  report: scanned,
+  onNewScan,
+  session,
+  onNavigate,
+}: {
+  report: ScanReport;
+  onNewScan(): void;
+  session: SessionInfo;
+  onNavigate(path: string): void;
+}) {
   const { t, locale } = usePreferences();
   // What the operator added (VIN, original capacity) on top of what the car reported.
   const [operator, setOperator] = useState<OperatorInput>({});
@@ -40,12 +51,14 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
     let current = true;
     setSaved('saving');
     saveScan(report)
-      .then((storage) => current && setSaved(storage === 'off' ? 'off' : 'saved'))
-      .catch(() => current && setSaved('failed'));
+      .then((result) => current && setSaved(result.stored ? 'saved' : 'off'))
+      .catch(() => current && setSaved(can.store ? 'failed' : 'off'));
     return () => {
       current = false;
     };
   }, [report]);
+
+  const can = session.entitlements;
 
   const download = async () => {
     setDownloading(true);
@@ -75,9 +88,15 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
             {health.verdictReason && <p className="state-watch">{t(health.verdictReason)}</p>}
             {health.sohSource && <p className="faint">{t(`results.sohSource.${health.sohSource}` as MessageKey)}</p>}
             <div className="actions" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
-              <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={downloading}>
-                <Icon name="download" size={18} /> {downloading ? t('results.downloading') : t('results.download')}
-              </button>
+              {can.pdf ? (
+                <button type="button" className="btn btn-primary btn-lg" onClick={download} disabled={downloading}>
+                  <Icon name="download" size={18} /> {downloading ? t('results.downloading') : t('results.download')}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary btn-lg" onClick={() => onNavigate('/account')}>
+                  <Icon name="plus" size={18} /> {t('tier.createAccount')}
+                </button>
+              )}
               <button type="button" className="btn btn-lg" onClick={onNewScan}>
                 <Icon name="refresh" size={18} /> {t('results.newScan')}
               </button>
@@ -86,6 +105,26 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
         </div>
       </section>
 
+      {session.tier === 'visitor' && session.accounts.enabled && (
+        <Card title={t('tier.visitor.title')} icon="info">
+          <p style={{ marginTop: 0 }}>{t('tier.visitor.body')}</p>
+          <ul className="ticks">
+            {VISITOR_LOCKED.map((item) => (
+              <li key={item}>
+                <Icon name="check" size={15} /> {t(`tier.locked.${item}` as MessageKey)}
+              </li>
+            ))}
+          </ul>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/account')}>
+              {t('tier.createAccount')}
+            </button>
+            <button type="button" className="btn" onClick={() => onNavigate('/account')}>
+              {t('tier.signIn')}
+            </button>
+          </div>
+        </Card>
+      )}
       {saved === 'failed' && (
         <Banner kind="warn" icon="alert">
           {t('results.saveFailed')}
@@ -142,7 +181,14 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
         </Card>
       </div>
 
-      {report.cellVoltages.length > 0 && (
+      {report.cellVoltages.length > 0 && !can.detail && (
+        <Card title={t('results.cells')} icon="lock">
+          <p className="faint" style={{ margin: 0 }}>
+            {t('tier.detailLocked')}
+          </p>
+        </Card>
+      )}
+      {report.cellVoltages.length > 0 && can.detail && (
         <Card title={t('results.cells')} icon="bolt" actions={<span className="faint">{t('results.cells.count', { count: health.cells?.count ?? 0 })}</span>}>
           <CellChart cells={report.cellVoltages} />
           <div style={{ marginTop: 12 }}>
@@ -152,11 +198,13 @@ export function ResultsPanel({ report: scanned, onNewScan }: { report: ScanRepor
       )}
 
       <div className="grid grid-2">
-        <Card title={t('results.charging')} icon="bolt">
-          <KvList rows={sections.charging} />
-        </Card>
+        {can.detail && (
+          <Card title={t('results.charging')} icon="bolt">
+            <KvList rows={sections.charging} />
+          </Card>
+        )}
         <div className="stack">
-          {report.moduleTempsC.length > 0 && (
+          {can.detail && report.moduleTempsC.length > 0 && (
             <Card title={t('results.temps')} icon="sun">
               <div className="chips">
                 {report.moduleTempsC.map((v, i) => (
