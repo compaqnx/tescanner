@@ -18,6 +18,7 @@
  *   GET    /api/account/reports/:id/pdf download one of them again
  *   DELETE /api/account/reports/:id     delete one of them
  *   GET    /api/account/cars            their cars, newest scan first
+ *   GET    /api/account/cars/:reportId/history   that car's scans, oldest first, with key figures
  *   GET/POST/PATCH/DELETE /api/account/passports[/:id]
  *   GET    /api/auth/:provider/start    begin Google / Apple sign-in
  *   GET|POST /api/auth/:provider/callback
@@ -29,6 +30,7 @@ import { hashPassword, issueToken, readToken, OAUTH_COOKIE, USER_PASSWORD_MIN_LE
 import type { Context } from '../context.js';
 import { canSendMail, resetMail, sendMail, verificationMail } from '../email.js';
 import { enabledProviders, finishAuth, OauthError, startAuth } from '../oauth.js';
+import { historyPoint } from '../../shared/history.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
 import { isEmailFormat, normalizeEmail, PROVIDERS, type Provider, type UserRecord } from '../store/users.js';
 
@@ -288,6 +290,19 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
   });
 
   app.get('/api/account/cars', { preHandler: requireUser }, async (request) => ({ items: store.reports.carsOf(userOf(request).id) }));
+
+  app.get('/api/account/cars/:reportId/history', { preHandler: requireUser }, async (request, reply) => {
+    const reportId = (request.params as { reportId: string }).reportId;
+    const records = store.reports.carHistory(userOf(request).id, reportId);
+    if (records.length === 0) return reply.code(404).send({ error: 'not found' });
+    const newest = records[records.length - 1]!;
+    return {
+      car: { vin: newest.vin, make: newest.make, model: newest.model, year: newest.year },
+      points: records.map((record) =>
+        historyPoint(record.id, record.scannedAt, store.reports.getReport(record.id), { soh: record.soh, verdict: record.verdict }),
+      ),
+    };
+  });
 
   app.get('/api/account/reports/:id/pdf', { preHandler: requireUser }, async (request, reply) => {
     const id = (request.params as { id: string }).id;

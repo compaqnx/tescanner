@@ -1,5 +1,6 @@
 /** Calls to the report service. Same-origin only; cookies are HttpOnly. */
 import type { Branding } from '../shared/branding';
+import type { HistoryPoint } from '../shared/history';
 import type { ScanReport } from '../shared/report';
 import type { Entitlements, Tier } from '../shared/tiers';
 
@@ -245,3 +246,9 @@ export const deletePassport = (id: number) => call<void>('DELETE', `/api/account
 export function startProviderSignIn(provider: Provider, next = '/account'): void {
   window.location.href = `/api/auth/${provider}/start?next=${encodeURIComponent(next)}`;
 }
+
+export const carHistory = (reportId: string) =>
+  call<{ car: { vin: string | null; make: string | null; model: string | null; year: number | null }; points: HistoryPoint[] }>(
+    'GET',
+    `/api/account/cars/${encodeURIComponent(reportId)}/history`,
+  );

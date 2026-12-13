@@ -25,6 +25,7 @@ import {
 } from '../api';
 import { usePreferences } from '../app/preferences';
 import { PassportLink } from '../components/PassportLink';
+import { CarHistory } from './CarHistory';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
@@ -317,6 +318,7 @@ function CarsTab({
 }) {
   const { t, locale } = usePreferences();
   const [sharing, setSharing] = useState<CarRow | null>(null);
+  const [history, setHistory] = useState<CarRow | null>(null);
 
   if (reports.length === 0) {
     return (
@@ -360,6 +362,17 @@ function CarsTab({
                   {car.soh !== null && (
                     <span className="text-lg font-bold mono text-[var(--accent)]">{formatNumber(locale, car.soh, 1)}%</span>
                   )}
+                  {car.scans >= 2 && (
+                    <button
+                      type="button"
+                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs"
+                      aria-pressed={history?.latestReportId === car.latestReportId}
+                      onClick={() => setHistory(history?.latestReportId === car.latestReportId ? null : car)}
+                    >
+                      <Icon name="chart" size={14} />
+                      {t('history.button')}
+                    </button>
+                  )}
                   {liveLinkFor(car, passports) ? (
                     <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)]" onClick={onManage}>
                       <Icon name="check" size={14} />
@@ -377,6 +390,15 @@ function CarsTab({
           })}
         </div>
       </Card>
+
+      {history && (
+        <CarHistory
+          key={history.latestReportId}
+          reportId={history.latestReportId}
+          carName={carName(history, t('results.vehicle'))}
+          onClose={() => setHistory(null)}
+        />
+      )}
 
       {sharing && (
         <ShareForm

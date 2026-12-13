@@ -180,6 +180,26 @@ export class ReportLog {
     return row ? fromRow(row) : null;
   }
 
+  /**
+   * Every saved scan of the car one scan belongs to, oldest first: the same VIN,
+   * or for a car without one the same make, model and year. Demo scans are left out.
+   */
+  carHistory(userId: number, reportId: string): ReportRecord[] {
+    const anchor = this.get(reportId);
+    if (!anchor || anchor.userId !== userId) return [];
+    const rows = anchor.vin
+      ? this.db
+          .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? AND transport != 'simulator' ORDER BY COALESCE(scanned_at, ts) ASC LIMIT 500`)
+          .all(userId, anchor.vin)
+      : this.db
+          .prepare(
+            `SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin IS NULL AND make IS ? AND model IS ? AND year IS ?
+               AND transport != 'simulator' ORDER BY COALESCE(scanned_at, ts) ASC LIMIT 500`,
+          )
+          .all(userId, anchor.make, anchor.model, anchor.year);
+    return rows.map(fromRow);
+  }
+
   /** The scans a passport shows: one car of one account, newest first. */
   forPassport(userId: number, target: { vin: string | null; reportId: string | null }): ReportRecord[] {
     if (target.vin) {

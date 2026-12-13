@@ -151,6 +151,62 @@ describe('visitors and accounts', () => {
   });
 });
 
+describe('battery history of a car', () => {
+  /** A Model S scan on a given day, with its usable capacity and odometer. */
+  function scanAt(date: string, kwh: number, km: number, chargedKwh: number): ScanReport {
+    const report = teslaScan();
+    report.meta.createdAt = `${date}T10:00:00.000Z`;
+    report.battery.nominalFullKwh = kwh;
+    report.vehicle.odometerKm = km;
+    report.vehicle.nominalCapacityKwh = 75;
+    report.counters.chargedKwh = chargedKwh;
+    return report;
+  }
+
+  it('returns every scan of the car, oldest first, and sums up the change', async () => {
+    const { summarizeHistory } = await import('../src/shared/history');
+    const app = await setup();
+    const user = await signUp(app, 'alex@example.com');
+    const scans = [scanAt('2025-01-10', 70.5, 40_000, 20_000), scanAt('2026-01-10', 68.25, 60_000, 24_500), scanAt('2025-07-10', 69.3, 50_000, 22_200)];
+    for (const scan of scans) await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: scan });
+    // Another car and a demo scan stay out.
+    const other = teslaScan();
+    other.vehicle.vin = '5YJSA1E26HF999999';
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: other });
+
+    const res = await app.inject({ method: 'GET', url: `/api/account/cars/${scans[0]!.meta.scanId}/history`, headers: user });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { car: { vin: string }; points: Array<{ id: string; sohPct: number; odometerKm: number; usableKwh: number }> };
+    expect(body.car.vin).toBe('5YJSA1E26HF000000');
+    expect(body.points.map((p) => p.odometerKm)).toEqual([40_000, 50_000, 60_000]);
+    expect(body.points[0]!.sohPct).toBeCloseTo(94, 0);
+
+    const summary = summarizeHistory(body.points as never)!;
+    expect(summary).toMatchObject({ scans: 3, days: 365, km: 20_000, trend: 'declining', chargedKwh: 4_500, usableChangeKwh: -2.3 });
+    // 70.5 → 68.25 of 75 kWh: 94.0 % → 91.0 %, three points in a year and in 20 000 km.
+    expect(summary.sohChange).toBeCloseTo(-3, 1);
+    expect(summary.sohPerYear).toBeCloseTo(-3, 1);
+    expect(summary.sohPer10kKm).toBeCloseTo(-1.5, 1);
+    expect(summary.cycles).toBe(60);
+
+    // Only the owner can read it.
+    const stranger = await signUp(app, 'sam@example.com');
+    expect((await app.inject({ method: 'GET', url: `/api/account/cars/${scans[0]!.meta.scanId}/history`, headers: stranger })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/account/cars/${scans[0]!.meta.scanId}/history` })).statusCode).toBe(401);
+    await app.close();
+  });
+
+  it('calls small changes stable and flags a short span or mixed sources', async () => {
+    const { summarizeHistory, historyPoint } = await import('../src/shared/history');
+    const a = { ...historyPoint('a', Date.UTC(2026, 0, 1), null, { soh: 91.2, verdict: 'good' }), sohSource: 'bms' as const };
+    const b = { ...historyPoint('b', Date.UTC(2026, 0, 20), null, { soh: 91.9, verdict: 'good' }), sohSource: 'capacity' as const };
+    const summary = summarizeHistory([b, a])!;
+    expect(summary).toMatchObject({ trend: 'stable', days: 19, sohPerYear: null, sohPer10kKm: null, km: null, mixedSources: true });
+    expect(summary.first.id).toBe('a');
+    expect(summarizeHistory([a])).toBeNull();
+  });
+});
+
 describe('battery passports', () => {
   it('shares a car, shows it publicly, and stops when switched off', async () => {
     const app = await setup();
