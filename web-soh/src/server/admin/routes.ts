@@ -208,6 +208,7 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
           memoryMb: Math.round(memory.rss / 1048576),
           heapMb: Math.round(memory.heapUsed / 1048576),
           databaseBytes: file ? size(file) + size(`${file}-wal`) : 0,
+          accountsEnabled: config.accountsEnabled,
           adminIpRestricted: config.adminAllowIps.length > 0,
           trustProxy: config.TRUST_PROXY === 'true',
         };

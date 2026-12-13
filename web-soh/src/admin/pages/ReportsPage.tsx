@@ -93,7 +93,7 @@ export function ReportsPage() {
               <tbody>
                 {reports.data.items.map((r) => (
                   <tr key={r.id}>
-                    <td className="nowrap">{fmtDateTime(locale, r.ts)}</td>
+                    <td className="nowrap">{fmtDateTime(locale, r.scannedAt)}</td>
                     <td>
                       {[r.make, r.model].filter(Boolean).join(' ') || <span className="faint">{r.profile}</span>}
                       {r.year ? <span className="faint"> · {r.year}</span> : null}

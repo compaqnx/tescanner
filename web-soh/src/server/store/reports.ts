@@ -6,7 +6,10 @@ import type { ReportStorage } from './settings.js';
 
 export interface ReportRecord {
   id: string;
+  /** When the server stored it. */
   ts: number;
+  /** When the car was read; what every screen shows. */
+  scannedAt: number;
   /** The account this scan belongs to, if it was made while signed in. */
   userId: number | null;
   codeId: number | null;
@@ -37,6 +40,7 @@ function fromRow(row: Record<string, unknown>): ReportRecord {
   return {
     id: String(row.id),
     ts: Number(row.ts),
+    scannedAt: Number(row.scanned_at ?? row.ts),
     userId: row.user_id === null || row.user_id === undefined ? null : Number(row.user_id),
     codeId: row.code_id === null ? null : Number(row.code_id),
     codeLabel: (row.code_label as string | null) ?? null,
@@ -53,7 +57,20 @@ function fromRow(row: Record<string, unknown>): ReportRecord {
   };
 }
 
-const COLUMNS = 'id, ts, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json IS NOT NULL AS stored';
+const COLUMNS = 'id, ts, scanned_at, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json IS NOT NULL AS stored';
+
+/**
+ * When the car was read, from the report itself. A client could send any
+ * date, so it is only accepted within a sane window; otherwise the time the
+ * server received it stands in.
+ */
+function scanTime(report: ScanReport, now: number): number {
+  const stated = Date.parse(report.meta.createdAt);
+  if (!Number.isFinite(stated)) return now;
+  const tooOld = stated < Date.UTC(2010, 0, 1);
+  const tooNew = stated > now + 86_400_000;
+  return tooOld || tooNew ? now : stated;
+}
 
 /** SOH shown in the history: the car's own value, else the capacity-based estimate. */
 function historySoh(report: ScanReport): number | null {
@@ -101,16 +118,18 @@ export class ReportLog {
     const vin = report.vehicle.vin ? (effective === 'full' ? report.vehicle.vin : `…${report.vehicle.vin.slice(-6)}`) : null;
     const result = this.db
       .prepare(
-        `INSERT INTO reports (id, ts, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO reports (id, ts, scanned_at, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
-           user_id = excluded.user_id, make = excluded.make, model = excluded.model, year = excluded.year, vin = excluded.vin,
-           soh = excluded.soh, verdict = excluded.verdict, locale = excluded.locale, report_json = excluded.report_json
+           scanned_at = excluded.scanned_at, user_id = excluded.user_id, make = excluded.make, model = excluded.model,
+           year = excluded.year, vin = excluded.vin, soh = excluded.soh, verdict = excluded.verdict, locale = excluded.locale,
+           report_json = excluded.report_json
          WHERE reports.code_id IS excluded.code_id AND reports.user_id IS excluded.user_id`,
       )
       .run(
         entry.id,
         now,
+        scanTime(report, now),
         entry.userId ?? null,
         entry.codeId,
         entry.codeLabel,
@@ -149,7 +168,7 @@ export class ReportLog {
     const offset = Math.max(query.offset ?? 0, 0);
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM reports ${clause}`).get(...params) as { n: number }).n);
     const items = this.db
-      .prepare(`SELECT ${COLUMNS} FROM reports ${clause} ORDER BY ts DESC LIMIT ${limit} OFFSET ${offset}`)
+      .prepare(`SELECT ${COLUMNS} FROM reports ${clause} ORDER BY COALESCE(scanned_at, ts) DESC LIMIT ${limit} OFFSET ${offset}`)
       .all(...params)
       .map(fromRow);
     return { items, total };
@@ -165,7 +184,7 @@ export class ReportLog {
   forPassport(userId: number, target: { vin: string | null; reportId: string | null }): ReportRecord[] {
     if (target.vin) {
       return this.db
-        .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? ORDER BY ts DESC LIMIT 50`)
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? ORDER BY COALESCE(scanned_at, ts) DESC LIMIT 50`)
         .all(userId, target.vin)
         .map(fromRow);
     }
@@ -180,8 +199,8 @@ export class ReportLog {
   carsOf(userId: number): Array<{ vin: string | null; make: string | null; model: string | null; year: number | null; scans: number; lastAt: number; soh: number | null }> {
     return this.db
       .prepare(
-        `SELECT vin, make, model, year, COUNT(*) AS scans, MAX(ts) AS last_at,
-                (SELECT soh FROM reports x WHERE x.user_id = r.user_id AND x.vin IS r.vin ORDER BY x.ts DESC LIMIT 1) AS soh
+        `SELECT vin, make, model, year, COUNT(*) AS scans, MAX(COALESCE(scanned_at, ts)) AS last_at,
+                (SELECT soh FROM reports x WHERE x.user_id = r.user_id AND x.vin IS r.vin ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS soh
          FROM reports r WHERE user_id = ? GROUP BY vin, make, model, year ORDER BY last_at DESC`,
       )
       .all(userId)
@@ -237,7 +256,7 @@ export function reportsToCsv(items: ReportRecord[]): string {
     return /[",;\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   const lines = items.map((r) =>
-    [r.id, new Date(r.ts).toISOString(), r.codeLabel, r.make, r.model, r.year, r.vin, r.soh, r.verdict, r.profile, r.transport, r.locale].map(quote).join(','),
+    [r.id, new Date(r.scannedAt).toISOString(), r.codeLabel, r.make, r.model, r.year, r.vin, r.soh, r.verdict, r.profile, r.transport, r.locale].map(quote).join(','),
   );
   return `﻿${[header.join(','), ...lines].join('\r\n')}\r\n`;
 }

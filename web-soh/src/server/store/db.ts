@@ -137,6 +137,14 @@ const MIGRATIONS: string[] = [
   CREATE INDEX reports_user ON reports (user_id, ts);
   CREATE INDEX reports_vin ON reports (vin);
   `,
+
+  // 3 — when the car was actually read, which is not always when the scan
+  // reached the server: a report can be sent later, or re-sent after the
+  // operator types the VIN. Older rows keep the receive time (NULL here).
+  `
+  ALTER TABLE reports ADD COLUMN scanned_at INTEGER;
+  CREATE INDEX reports_scanned ON reports (scanned_at);
+  `,
 ];
 
 /** Opens (and migrates) the database. dataDir ':memory:' gives a throwaway one (tests). */

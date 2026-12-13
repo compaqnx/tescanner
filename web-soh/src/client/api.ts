@@ -29,6 +29,8 @@ export interface SessionInfo {
 export interface ReportRow {
   id: string;
   ts: number;
+  /** When the car was read; the date every screen shows. */
+  scannedAt: number;
   make: string | null;
   model: string | null;
   year: number | null;

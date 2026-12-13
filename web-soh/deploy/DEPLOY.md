@@ -50,6 +50,40 @@ Re-running it updates the app and keeps `.env` and the Caddy block.
 
 In the admin area (see below). `ACCESS_CODES` in `deploy/.env` is only imported once.
 
+## 4. Personal accounts, passports and e-mail
+
+Accounts are on by default (`ACCOUNTS=true`). `install.sh` writes `PUBLIC_URL=https://<domain>`
+into `deploy/.env`, which is what the account e-mails and the shareable passport links use.
+Nothing else is required: people can create an account with an e-mail and a password, keep
+their scan history, and publish a battery passport at `https://<domain>/p/<link>`.
+
+Who gets what:
+
+| | Visitor (no account) | Account | Access code |
+|---|---|---|---|
+| Scan and see the result | yes | yes | yes |
+| Cell, temperature and charging detail | no | yes | yes |
+| PDF report | no | yes | yes |
+| Saved history and passports | no | yes | kept under the code |
+
+Turning `Require an access code` on in the admin settings closes the service again: visitors
+and personal accounts are then refused, only codes get in. `ACCOUNTS=false` removes accounts
+altogether and restores the old behaviour.
+
+Optional, each independent of the others — set in `deploy/.env` and re-run `install.sh`:
+
+- **Password resets and address confirmation**: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+  `SMTP_PASSWORD`, `MAIL_FROM`. Without a mail server accounts still work, but a forgotten
+  password can only be reset from the admin area (Users → Reset link).
+- **Sign in with Google**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, with
+  `https://<domain>/api/auth/google/callback` as the authorised redirect URI.
+- **Sign in with Apple**: `APPLE_CLIENT_ID` (the Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID`
+  and `APPLE_PRIVATE_KEY` (the .p8 on one line, newlines as `\n`), with
+  `https://<domain>/api/auth/apple/callback` as the return URL.
+
+The database upgrade that adds accounts, passports and visitor counts runs by itself when the
+new container starts; the backup below is taken before an update as usual.
+
 ## Operations
 
 ```bash
@@ -65,8 +99,9 @@ it is a separate compose project (`soh-web`) that only joins the shared network.
 ## Admin area
 
 `https://soh.doturban.app/admin` — create one access code per client, follow scans and
-failures in the activity log, look at the report history and statistics, and change the
-settings (company name, access code on/off, what is kept of each report, retention,
+failures in the activity log, look at the report history, visitor numbers and statistics,
+manage the people who have an account (Users: block, send a reset link, delete), and change
+the settings (company name, access code on/off, what is kept of each report, retention,
 maintenance mode, admin password).
 
 The first `install.sh` run that includes the admin area sets a random admin password and

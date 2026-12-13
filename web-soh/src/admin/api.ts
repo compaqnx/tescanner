@@ -17,6 +17,7 @@ export interface SystemInfo {
   memoryMb: number;
   heapMb: number;
   databaseBytes: number;
+  accountsEnabled: boolean;
   adminIpRestricted: boolean;
   trustProxy: boolean;
 }

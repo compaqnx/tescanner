@@ -59,6 +59,7 @@ web-soh/
 │   ├── health.ts           SOH assessment: verdict, factors (balance, weakest cell, …)
 │   ├── presentation.ts     Labelled/formatted rows (same text on screen and in the PDF)
 │   ├── profiles.ts         Vehicle catalog (names, coverage, VIN prefixes, status)
+│   ├── tiers.ts            What a visitor, an account holder and an access code may do
 │   └── i18n/               en.ts, ro.ts (typed: ro must define every en key)
 ├── src/client/             Browser app (React + Vite)
 │   ├── obd/transport/      Transport interface + Web Bluetooth, Web Serial
@@ -68,13 +69,19 @@ web-soh/
 │   ├── can/                CAN frame + DBC parser/decoder (ported from the mobile app)
 │   ├── vehicles/           One driver per car family + registry + standard OBD-II
 │   ├── session/            ScanSession orchestrator (framework-free) + React hook
+│   ├── account/            Sign in / sign up, the account page, passports
 │   ├── panels/, components/, app/   UI
-├── src/admin/              Admin web app (/admin): dashboard, codes, reports, log, settings
+├── src/admin/              Admin web app (/admin): dashboard, codes, users, reports, log, settings
 ├── src/server/             Report service (Fastify)
 │   ├── app.ts              CSP/headers, CSRF guard, rate limits, static pages, retention timer
-│   ├── routes/client.ts    /api/session, /api/report, /api/events (scanner)
+│   ├── routes/client.ts    /api/session, /api/scans, /api/report, /api/events (scanner)
+│   ├── routes/account.ts   Accounts: sign up/in, Google & Apple, history, passports
+│   ├── routes/passport.ts  The public battery passport page (/p/:link)
+│   ├── oauth.ts            OpenID Connect (Google with PKCE, Apple with an ES256 secret)
+│   ├── email.ts            Small SMTP client: confirm an address, reset a password
 │   ├── admin/              /api/admin/* routes + the admin account
-│   ├── store/              SQLite (node:sqlite): codes, settings, events, reports, stats
+│   ├── store/              SQLite (node:sqlite): codes, settings, events, reports, stats,
+│   │                       users, passports, visits
 │   ├── auth.ts             Scoped HMAC session tokens, scrypt password hashing
 │   ├── config.ts           Validated env config (refuses weak security settings)
 │   ├── cli.ts              set-password / status / create-code
@@ -107,6 +114,17 @@ Layers depend downward only, so extending is local:
 - **Admin area** (`/admin`): one admin password (scrypt), separate admin cookie whose
   signature is scoped so a client cookie can never act as one, IP lockout after 5 failed
   attempts, optional IP allow-list (`ADMIN_ALLOW_IPS`), every admin action in the log.
+- **Accounts**: passwords hashed with scrypt, minimum 10 characters, never logged; the same
+  "wrong e-mail or password" answer whether or not the address exists; 10 failed attempts per
+  IP in 15 minutes locks sign-in, sign-up and reset; verification and reset links are random
+  32-byte tokens stored only as a digest, single-use and short-lived. Each account carries an
+  epoch, so changing the password or "sign out everywhere" ends every existing session, and a
+  blocked or deleted account is refused on its next request. Google and Apple sign-in use the
+  authorization-code flow (PKCE for Google) with state and nonce in a short-lived cookie.
+- **Passports** are opt-in, carry a random 144-bit link, can hide the VIN, are `noindex` and
+  `no-store`, and stop resolving the moment the owner switches the link off.
+- **Visitor statistics** keep no address and set no cookie: a visit is counted under a daily
+  HMAC of address and browser, which cannot be turned back into either.
 - **CSRF**: state-changing API calls must be same-origin (`Sec-Fetch-Site`, Origin check).
 - **Input validation**: the whole report is validated with a strict zod schema (unknown
   fields rejected, all numbers bounded, arrays capped, 512 KB body limit).
@@ -196,7 +214,13 @@ Minimal production settings:
 ```
 SESSION_SECRET=<48+ random characters>
 DATA_DIR=/var/lib/soh
+PUBLIC_URL=https://soh.example.com
 ```
+
+`PUBLIC_URL` is what account e-mails and shareable passport links are built from. Set
+`ACCOUNTS=false` to run the service as access-code-only, as before. Google and Apple sign-in
+(`GOOGLE_*`, `APPLE_*`) and password-reset mail (`SMTP_*`, `MAIL_FROM`) are optional and
+independent; see [`.env.example`](.env.example).
 
 `DATA_DIR` holds `soh.db` (access codes, settings, report history, activity log): back it
 up. Then set the admin password and sign in at `/admin` to create access codes, set the
@@ -215,11 +239,40 @@ only provide first values; after that the admin settings win.
 
 | Page | What it does |
 |---|---|
-| Dashboard | Reports, completed and failed scans, sign-ins, rejected codes, average SOH, activity per day, verdicts, most scanned models, use per access code, system status |
+| Dashboard | Reports, completed and failed scans, sign-ins, rejected codes, average SOH, activity per day, verdicts, most scanned models, use per access code, visitors and new accounts, system status |
 | Access codes | One code per client (optional expiry date and sign-in limit), a ready-to-send message, edit, revoke/restore, delete, sign out all clients |
+| Users | Everyone with an account: scans, last seen, how they signed up; block, send a password reset link, delete (their reports and passports go with them) |
 | Reports | Search and filter the report history, export CSV, re-download PDFs (with full storage), delete entries |
 | Activity log | Sign-ins, rejected codes, scans started/completed/failed with adapter and error, connection failures, reports, admin actions; filters, search, auto-refresh |
-| Settings | Company name, access code on/off, client session length, report storage level, retention (+ apply now), maintenance mode with a message, admin password |
+| Settings | Company name, access code on/off (on also shuts out personal accounts), client session length, report storage level, retention (+ apply now), maintenance mode with a message, admin password |
+
+---
+
+## Who gets what
+
+The same scan serves three kinds of people, so nobody is stopped at the door:
+
+| | Visitor (no account) | Account | Access code |
+|---|---|---|---|
+| Scan and read the verdict | yes | yes | yes |
+| Cell, temperature and charging detail | no | yes | yes |
+| PDF report | no | yes | yes |
+| Saved history, per-car trend | no | yes | kept under the code |
+| Shareable battery passport | no | yes | — |
+
+A visitor sees the result and a short note on what an account adds; the scan is not stored
+and nothing identifies them — the dashboard counts visitors from a daily one-way key over
+the address and browser, never the address itself.
+
+An account (e-mail and password, or Google or Apple) keeps every scan, groups them by VIN
+with the trend over time, and can publish a **battery passport**: a read-only page at
+`/p/<link>` with the current SOH, the verdict, the scan history and the measurements —
+useful when selling the car. The owner picks how many scans it shows, can hide the VIN, and
+can switch the link off or delete it at any time. Passport pages are `noindex` and are never
+cached.
+
+Access codes are unchanged: a workshop signs in with its code and gets everything, with the
+reports kept under that code.
 
 ---
 

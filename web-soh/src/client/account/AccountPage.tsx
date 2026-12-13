@@ -306,7 +306,7 @@ function CarsTab({
             <div key={report.id} className="list-row">
               <div>
                 <strong>{carName(report, t('results.vehicle'))}</strong>
-                <div className="faint">{formatDateTime(locale, new Date(report.ts).toISOString())}</div>
+                <div className="faint">{formatDateTime(locale, new Date(report.scannedAt).toISOString())}</div>
               </div>
               <div className="row" style={{ gap: 8, alignItems: 'center' }}>
                 {report.soh !== null && <span className="badge state-info">{report.soh.toFixed(1)}%</span>}
@@ -392,7 +392,7 @@ function ShareForm({
             <Icon name="check" size={16} /> {t('passport.create')}
           </button>
           <button type="button" className="btn" onClick={onCancel}>
-            {t('common.no')}
+            {t('common.cancel')}
           </button>
         </div>
       </form>

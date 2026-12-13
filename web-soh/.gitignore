@@ -6,3 +6,6 @@ certs/
 test/output/
 pdf
 data
+
+# Local preview config for the Claude Code desktop app.
+.claude/

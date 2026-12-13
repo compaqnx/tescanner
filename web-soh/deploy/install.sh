@@ -45,9 +45,17 @@ if [ ! -f "$ENV_FILE" ]; then
   code="$(openssl rand -hex 6)"
   sed -e "s|^SESSION_SECRET=.*|SESSION_SECRET=$secret|" \
       -e "s|^ACCESS_CODES=.*|ACCESS_CODES=$code|" \
+      -e "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$DOMAIN|" \
       "$DEST/deploy/env.production.example" > "$ENV_FILE"
   chmod 600 "$ENV_FILE"
   echo "    First access code (also stored in $ENV_FILE): $code"
+fi
+
+# Personal accounts and shareable passports need to know the public address.
+# An .env from an older install has no PUBLIC_URL line at all.
+if ! grep -q '^PUBLIC_URL=' "$ENV_FILE"; then
+  log "Adding PUBLIC_URL=https://$DOMAIN to $ENV_FILE"
+  printf '\n# Public address, for account e-mails and shareable passports.\nPUBLIC_URL=https://%s\n' "$DOMAIN" >> "$ENV_FILE"
 fi
 
 log "Building and starting the soh-web container"

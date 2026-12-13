@@ -162,7 +162,7 @@ describe('admin area', () => {
 
 describe('CSV export', () => {
   it('neutralises spreadsheet formulas and quotes separators', () => {
-    const row = { id: 'r1', ts: 0, codeId: 1, codeLabel: '=HYPERLINK("x")', make: 'Kia', model: 'Niro, EV', year: 2020, vin: null, soh: 91.5, verdict: 'good', profile: 'kia', transport: 'ble', locale: 'en', stored: false } as ReportRecord;
+    const row = { id: 'r1', ts: 0, scannedAt: 0, codeId: 1, codeLabel: '=HYPERLINK("x")', make: 'Kia', model: 'Niro, EV', year: 2020, vin: null, soh: 91.5, verdict: 'good', profile: 'kia', transport: 'ble', locale: 'en', stored: false } as ReportRecord;
     const csv = reportsToCsv([row]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
     expect(csv).toContain('"Niro, EV"');
@@ -210,6 +210,29 @@ describe('scan history', () => {
     const again = await app.inject({ method: 'GET', url: `/api/admin/reports/${scan.meta.scanId}/pdf`, headers: admin });
     expect(again.statusCode).toBe(200);
     expect(again.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    await app.close();
+  });
+
+  it('dates a scan by when the car was read, and ignores an impossible date', async () => {
+    const { emptyReport } = await import('../src/shared/report');
+    const { app, admin } = await setup();
+    const res = await app.inject({ method: 'POST', url: '/api/session', headers: json, payload: { code: 'SEED-CODE-2026' } });
+    const client = { ...json, cookie: cookieOf(res) };
+
+    const month = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const old = { ...emptyReport('en', 'tesla-sx', 'ble'), meta: { ...emptyReport('en', 'tesla-sx', 'ble').meta, createdAt: month } };
+    const ahead = emptyReport('en', 'tesla-sx', 'ble');
+    ahead.meta.createdAt = new Date(Date.now() + 400 * 86_400_000).toISOString();
+    for (const report of [old, ahead]) {
+      expect((await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: report })).statusCode).toBe(200);
+    }
+
+    const list = (await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { items: ReportRecord[] };
+    const byId = new Map(list.items.map((r) => [r.id, r]));
+    expect(byId.get(old.meta.scanId!)!.scannedAt).toBe(Date.parse(month));
+    // A client clock a year ahead cannot push the scan to the top of the list.
+    expect(byId.get(ahead.meta.scanId!)!.scannedAt).toBeLessThanOrEqual(Date.now());
+    expect(list.items[0]!.id).toBe(ahead.meta.scanId);
     await app.close();
   });
 });

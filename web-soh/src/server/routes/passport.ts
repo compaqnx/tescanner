@@ -133,7 +133,7 @@ export function registerPassportRoutes(app: FastifyInstance, ctx: Context): void
       .map((report: ReportRecord) => {
         const value = report.soh === null ? '—' : `${formatNumber(locale, report.soh, 1)}%`;
         const width = report.soh === null ? 0 : Math.max(2, Math.min(100, report.soh));
-        return `<div class="bar"><span>${escape(formatDateTime(locale, new Date(report.ts).toISOString()))}</span>
+        return `<div class="bar"><span>${escape(formatDateTime(locale, new Date(report.scannedAt).toISOString()))}</span>
           <span class="track"><span class="fill" style="width:${width}%"></span></span><span>${escape(value)}</span></div>`;
       })
       .join('\n');
@@ -154,7 +154,7 @@ export function registerPassportRoutes(app: FastifyInstance, ctx: Context): void
     <div>
       <div class="verdict ${verdictClass(latest.verdict)}">${escape(verdict)}</div>
       <p class="sub">${escape(t(`verdict.${latest.verdict}.desc` as MessageKey))}</p>
-      <p class="sub">${escape(t('passport.lastScan', { date: formatDateTime(locale, new Date(latest.ts).toISOString()) }))}</p>
+      <p class="sub">${escape(t('passport.lastScan', { date: formatDateTime(locale, new Date(latest.scannedAt).toISOString()) }))}</p>
     </div>
   </div>
 </section>

@@ -60,6 +60,9 @@ export function SettingsPage() {
               <span>
                 <strong>{t('settings.requireCode')}</strong>
                 <span className="faint block">{t('settings.requireCodeHint')}</span>
+                {system.data?.accountsEnabled && (
+                  <span className="faint block">{t(draft.requireCode ? 'settings.requireCodeAccounts' : 'settings.requireCodeVisitors')}</span>
+                )}
               </span>
             </label>
             <div className="field narrow">
