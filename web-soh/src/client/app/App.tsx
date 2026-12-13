@@ -5,6 +5,8 @@ import { getSession, logout, signOutAccount, type AccountUser, type SessionInfo 
 import { AccountPage } from '../account/AccountPage';
 import { Header } from '../components/Header';
 import { Banner, Icon } from '../components/ui';
+import { SIMULATED_CARS } from '../obd/simulator/cars';
+import { SimulatedElm327 } from '../obd/simulator/simulatedElm';
 import type { Transport } from '../obd/transport/types';
 import { AuthGate } from '../panels/AuthGate';
 import { ConnectPanel } from '../panels/ConnectPanel';
@@ -24,7 +26,6 @@ const STEP_KEYS: Record<Step, MessageKey> = {
   results: 'steps.results',
 };
 
-/** The two pages this app has. No router: one is the scanner, one the account. */
 function usePath(): [string, (path: string) => void] {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
@@ -41,7 +42,7 @@ function usePath(): [string, (path: string) => void] {
 }
 
 export function App() {
-  const { t, locale } = usePreferences();
+  const { t, locale, branding, setBranding } = usePreferences();
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [path, go] = usePath();
   const [step, setStep] = useState<Step>('prepare');
@@ -52,9 +53,10 @@ export function App() {
 
   useEffect(() => {
     getSession()
-      .then(setSession)
-      // Service unreachable: still allow scanning; saving and the PDF will
-      // report the error themselves.
+      .then((s) => {
+        setSession(s);
+        if (s.branding) setBranding(s.branding);
+      })
       .catch(() =>
         setSession({
           authRequired: false,
@@ -67,7 +69,11 @@ export function App() {
           code: null,
         }),
       );
-  }, []);
+  }, [setBranding]);
+
+  useEffect(() => {
+    document.title = branding.siteName || t('app.name');
+  }, [branding.siteName, t]);
 
   useEffect(() => {
     if (step === 'scan' && scan.state?.phase === 'done') setStep('results');
@@ -79,18 +85,23 @@ export function App() {
 
   const onUser = (user: AccountUser | null) => {
     setSession((current) => (current ? { ...current, user, tier: user ? 'user' : current.code ? 'code' : 'visitor' } : current));
-    getSession().then(setSession).catch(() => undefined);
+    getSession()
+      .then((s) => {
+        setSession(s);
+        if (s.branding) setBranding(s.branding);
+      })
+      .catch(() => undefined);
   };
 
   if (!session) {
     return (
       <div className="min-h-screen bg-[var(--bg)]">
         <div className="h-16 border-b border-[var(--border)] bg-[var(--surface)]" />
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 space-y-6 animate-pulse">
-          <div className="h-10 w-64 rounded-lg bg-[var(--surface-2)]" />
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 space-y-6 animate-pulse lg:border-x lg:border-[var(--border)] min-h-[calc(100vh-4rem)]">
+          <div className="h-12 w-72 rounded-[6px] bg-[var(--surface-2)]" />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 h-72 rounded-2xl bg-[var(--surface)] border border-[var(--border)]" />
-            <div className="lg:col-span-7 h-72 rounded-2xl bg-[var(--surface)] border border-[var(--border)]" />
+            <div className="lg:col-span-5 h-72 rounded-[8px] bg-[var(--surface)] border border-[var(--border)]" />
+            <div className="lg:col-span-7 h-72 rounded-[8px] bg-[var(--surface)] border border-[var(--border)]" />
           </div>
         </div>
       </div>
@@ -105,7 +116,29 @@ export function App() {
     </div>
   ) : null;
 
-  const nav = { path, go, accounts: session.accounts.enabled, signedIn: Boolean(session.user) };
+  const onConnected = (transport: Transport) => {
+    setStep('scan');
+    scan.start(transport, { locale, profile, userCapacityKwh: capacity ?? undefined });
+  };
+
+  const startDemoScan = () => {
+    setProfile('auto');
+    setStep('scan');
+    scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), { locale, profile: 'auto' });
+  };
+
+  const nav = {
+    path,
+    go,
+    accounts: session.accounts.enabled,
+    signedIn: Boolean(session.user),
+    onSelectProfile: (next: ProfileId | 'auto') => {
+      setProfile(next);
+      setCapacity(null);
+      setStep('prepare');
+    },
+    onStartDemo: path === '/' ? startDemoScan : undefined,
+  };
 
   const signOut = session.user
     ? () => {
@@ -117,17 +150,19 @@ export function App() {
         }
       : undefined;
 
+  const siteTitle = branding.siteName || t('app.name');
+
   if (path === '/account') {
     return (
       <div className="min-h-screen flex flex-col bg-[var(--bg)]">
         <Header company={session.company} onLogout={signOut} nav={nav} />
         {maintenance}
-        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8">
+        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
           <AccountPage session={session} onUser={onUser} onNavigate={go} />
         </main>
         <footer className="border-t border-[var(--border)] py-5 px-4 text-center text-xs text-[var(--text-3)]">
           {session.company ? `${session.company} · ` : ''}
-          {t('app.name')} · {t('report.subtitle')}
+          {siteTitle} · {t('report.subtitle')}
         </footer>
       </div>
     );
@@ -138,7 +173,7 @@ export function App() {
       <div className="min-h-screen flex flex-col bg-[var(--bg)]">
         <Header company={session.company} nav={nav} />
         {maintenance}
-        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 flex items-center justify-center">
+        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-10 flex items-center justify-center lg:border-x lg:border-[var(--border)]">
           <AuthGate
             accounts={session.accounts}
             onAuthenticated={() => getSession().then(setSession).catch(() => setSession({ ...session, authenticated: true }))}
@@ -146,16 +181,11 @@ export function App() {
         </main>
         <footer className="border-t border-[var(--border)] py-5 px-4 text-center text-xs text-[var(--text-3)]">
           {session.company ? `${session.company} · ` : ''}
-          {t('app.name')} · {t('report.subtitle')}
+          {siteTitle} · {t('report.subtitle')}
         </footer>
       </div>
     );
   }
-
-  const onConnected = (transport: Transport) => {
-    setStep('scan');
-    scan.start(transport, { locale, profile, userCapacityKwh: capacity ?? undefined });
-  };
 
   const newScan = () => {
     scan.reset();
@@ -169,93 +199,106 @@ export function App() {
       <Header company={session.company} onLogout={signOut} nav={nav} />
       {maintenance}
 
-      <div className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="flex-1 w-full mx-auto max-w-6xl lg:border-x lg:border-[var(--border)]">
         {step === 'prepare' && (
-          <section className="space-y-2 max-w-3xl">
-            {session.company && (
-              <p className="text-xs font-medium text-[var(--accent)] tracking-wide">{session.company}</p>
-            )}
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-[var(--text)] leading-tight">
-              {t('app.tagline')}
-            </h1>
-            <p className="text-sm sm:text-base text-[var(--text-2)]">{t('report.subtitle')}</p>
+          <section className="px-4 sm:px-8 pt-10 pb-8 sm:pt-14 sm:pb-10 border-b border-[var(--border)]">
+            <div className="max-w-3xl space-y-5">
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-bold text-[var(--text)] leading-[1.04] tracking-[-0.035em]">
+                {t('app.tagline')}
+              </h1>
+              <p className="text-base sm:text-lg text-[var(--text-2)] max-w-2xl leading-relaxed">
+                {t('report.subtitle')}
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button type="button" className="btn-base btn-ink" onClick={() => setStep('connect')}>
+                  <span>{t('hero.startScan')}</span>
+                  <Icon name="arrowRight" size={15} />
+                </button>
+                <button type="button" className="btn-base btn-secondary" onClick={startDemoScan}>
+                  <span>{t('hero.tryDemo')}</span>
+                  <Icon name="arrowRight" size={15} />
+                </button>
+              </div>
+            </div>
           </section>
         )}
 
-        {/* Responsive Stepper */}
-        <nav aria-label="Progress">
-          <ol className="grid grid-cols-4 gap-2 sm:gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 sm:p-2">
-            {STEPS.map((s, i) => {
-              const state = i < currentIndex ? 'done' : i === currentIndex ? 'active' : 'todo';
-              return (
-                <li
-                  key={s}
-                  data-state={state}
-                  aria-current={state === 'active' ? 'step' : undefined}
-                  className={`flex items-center justify-center sm:justify-start gap-2 rounded-lg px-2 py-2 sm:px-3 text-xs sm:text-sm font-semibold transition-colors ${
-                    state === 'active'
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : state === 'done'
-                        ? 'text-[var(--good)]'
-                        : 'text-[var(--text-3)]'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs mono ${
+        <div className="px-4 sm:px-8 py-6 sm:py-8 space-y-6">
+          {/* Responsive Stepper */}
+          <nav aria-label="Progress">
+            <ol className="grid grid-cols-4 gap-2 sm:gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1.5 sm:p-2">
+              {STEPS.map((s, i) => {
+                const state = i < currentIndex ? 'done' : i === currentIndex ? 'active' : 'todo';
+                return (
+                  <li
+                    key={s}
+                    data-state={state}
+                    aria-current={state === 'active' ? 'step' : undefined}
+                    className={`flex items-center justify-center sm:justify-start gap-2 rounded-[6px] px-2 py-2 sm:px-3 text-xs sm:text-sm font-semibold transition-colors ${
                       state === 'active'
-                        ? 'bg-[var(--accent)] text-white'
+                        ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-xs'
                         : state === 'done'
-                          ? 'bg-[var(--good-soft)] text-[var(--good)]'
-                          : 'bg-[var(--surface-2)] text-[var(--text-3)] border border-[var(--border)]'
+                          ? 'text-[var(--good)]'
+                          : 'text-[var(--text-3)]'
                     }`}
                   >
-                    {state === 'done' ? <Icon name="check" size={13} /> : i + 1}
-                  </span>
-                  <span className="truncate hidden xs:inline sm:inline">{t(STEP_KEYS[s])}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-xs mono ${
+                        state === 'active'
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : state === 'done'
+                            ? 'bg-[var(--good-soft)] text-[var(--good)]'
+                            : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--border)]'
+                      }`}
+                    >
+                      {state === 'done' ? <Icon name="check" size={13} /> : i + 1}
+                    </span>
+                    <span className="truncate hidden xs:inline sm:inline">{t(STEP_KEYS[s])}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
 
-        <main>
-          {step === 'prepare' && (
-            <PreparePanel
-              compat={compat}
-              profile={profile}
-              onProfile={setProfile}
-              capacity={capacity}
-              onCapacity={setCapacity}
-              onContinue={() => setStep('connect')}
-            />
-          )}
-          {step === 'connect' && (
-            <ConnectPanel compat={compat} onConnected={onConnected} onBack={() => setStep('prepare')} />
-          )}
-          {step === 'scan' && scan.state && (
-            <ScanPanel
-              state={scan.state}
-              focusLost={scan.focusLost}
-              onStop={scan.stop}
-              onRetry={() => {
-                scan.reset();
-                setStep('connect');
-              }}
-              onBack={() => {
-                scan.reset();
-                setStep('prepare');
-              }}
-            />
-          )}
-          {step === 'results' && scan.state && (
-            <ResultsPanel report={scan.state.report} onNewScan={newScan} session={session} onNavigate={go} />
-          )}
-        </main>
+          <main>
+            {step === 'prepare' && (
+              <PreparePanel
+                compat={compat}
+                profile={profile}
+                onProfile={setProfile}
+                capacity={capacity}
+                onCapacity={setCapacity}
+                onContinue={() => setStep('connect')}
+              />
+            )}
+            {step === 'connect' && (
+              <ConnectPanel compat={compat} onConnected={onConnected} onBack={() => setStep('prepare')} />
+            )}
+            {step === 'scan' && scan.state && (
+              <ScanPanel
+                state={scan.state}
+                focusLost={scan.focusLost}
+                onStop={scan.stop}
+                onRetry={() => {
+                  scan.reset();
+                  setStep('connect');
+                }}
+                onBack={() => {
+                  scan.reset();
+                  setStep('prepare');
+                }}
+              />
+            )}
+            {step === 'results' && scan.state && (
+              <ResultsPanel report={scan.state.report} onNewScan={newScan} session={session} onNavigate={go} />
+            )}
+          </main>
+        </div>
       </div>
 
       <footer className="border-t border-[var(--border)] py-5 px-4 text-center text-xs text-[var(--text-3)]">
         {session.company ? `${session.company} · ` : ''}
-        {t('app.name')} · {t('report.subtitle')}
+        {siteTitle} · {t('report.subtitle')}
       </footer>
     </div>
   );

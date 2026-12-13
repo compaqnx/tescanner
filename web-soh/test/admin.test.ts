@@ -235,4 +235,43 @@ describe('scan history', () => {
     expect(list.items[0]!.id).toBe(ahead.meta.scanId);
     await app.close();
   });
+
+  it('supports one-time admin setup, branding settings, and source export zip', async () => {
+    const app = await buildApp(loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET }), { logger: false });
+    const firstSetup = await app.inject({ method: 'POST', url: '/api/admin/setup', headers: json, payload: { password: PASSWORD } });
+    expect(firstSetup.statusCode).toBe(200);
+    const admin = { ...json, cookie: cookieOf(firstSetup) };
+
+    // Locked after first claim.
+    const secondSetup = await app.inject({ method: 'POST', url: '/api/admin/setup', headers: json, payload: { password: PASSWORD } });
+    expect(secondSetup.statusCode).toBe(403);
+
+    // Reject SVG/script logos and invalid colors; accept valid branding.
+    const badBrand = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { logoDataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+    });
+    expect(badBrand.statusCode).toBe(400);
+
+    const pngLogo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { siteName: 'VoltCheck Lab', brandColor: '#059669', logoDataUrl: pngLogo },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    const brandingRes = await app.inject({ method: 'GET', url: '/api/branding' });
+    expect(brandingRes.statusCode).toBe(200);
+    expect(brandingRes.json()).toMatchObject({ siteName: 'VoltCheck Lab', brandColor: '#059669', logoDataUrl: pngLogo });
+
+    const zipRes = await app.inject({ method: 'GET', url: '/api/admin/export.zip', headers: { cookie: admin.cookie } });
+    expect(zipRes.statusCode).toBe(200);
+    expect(zipRes.headers['content-type']).toBe('application/zip');
+    expect(zipRes.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    await app.close();
+  });
 });

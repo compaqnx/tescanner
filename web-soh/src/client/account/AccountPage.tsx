@@ -188,7 +188,7 @@ export function AccountPage({
         </Banner>
       )}
 
-      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
+      <div className="flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
         {tabs.map((item) => (
           <button
             key={item.id}

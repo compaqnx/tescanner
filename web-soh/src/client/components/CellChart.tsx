@@ -36,7 +36,7 @@ export function CellChart({ cells }: { cells: number[] }) {
   return (
     <div className="space-y-3">
       {/* Live inspection strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs">
         {activeIndex !== null && activeVoltage !== null && activeDeltaMv !== null ? (
           <div className="flex flex-wrap items-center gap-4 mono">
             <span className="font-semibold text-[var(--text)]">

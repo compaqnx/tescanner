@@ -381,4 +381,8 @@ export const ro: Record<MessageKey, string> = {
   'results.cellClickHint': 'Treceți peste sau atingeți orice bară pentru tensiune și deviație.',
   'account.sohTrend': 'Evoluție SOH',
   'common.menu': 'Meniu',
+  'nav.vehicles': 'Vehicule',
+  'nav.admin': 'Administrare',
+  'hero.startScan': 'Conectează adaptor',
+  'hero.tryDemo': 'Scanare demo',
 };

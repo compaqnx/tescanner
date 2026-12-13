@@ -67,6 +67,7 @@ export interface AdminUser extends UserRecord {
 
 export const adminApi = {
   session: () => call<{ configured: boolean; authenticated: boolean }>('GET', '/session'),
+  setup: (password: string) => call<{ authenticated: boolean }>('POST', '/setup', { password }),
   login: (password: string) => call<{ authenticated: boolean }>('POST', '/session', { password }),
   logout: () => call<void>('DELETE', '/session'),
   changePassword: (current: string, next: string) => call<{ ok: true }>('POST', '/password', { current, next }),
@@ -103,4 +104,5 @@ export const adminApi = {
   settings: () => call<Settings>('GET', '/settings'),
   saveSettings: (patch: Partial<Settings>) => call<Settings>('PUT', '/settings', patch),
   purge: () => call<{ reports: number; events: number }>('POST', '/maintenance/purge'),
+  exportZipUrl: () => '/api/admin/export.zip',
 };

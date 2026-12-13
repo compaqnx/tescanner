@@ -118,7 +118,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                   onProfile('auto');
                   onCapacity(null);
                 }}
-                className={`text-left rounded-xl border p-3.5 transition-colors ${
+                className={`text-left rounded-[6px] border p-3.5 transition-colors ${
                   profile === 'auto'
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                     : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
@@ -138,7 +138,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                       onProfile(p.id);
                       onCapacity(null);
                     }}
-                    className={`text-left rounded-xl border p-3.5 transition-colors ${
+                    className={`text-left rounded-[6px] border p-3.5 transition-colors ${
                       selected
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                         : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'

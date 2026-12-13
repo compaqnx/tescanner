@@ -1,11 +1,21 @@
 /** Runtime settings an administrator can change without a redeploy. */
 import { z } from 'zod';
+import { HEX_COLOR_RE, SAFE_LOGO_DATA_URL_RE } from '../../shared/branding.js';
 import type { Db } from './db.js';
 
 export const REPORT_STORAGE = ['off', 'summary', 'full'] as const;
 export type ReportStorage = (typeof REPORT_STORAGE)[number];
 
 export const SettingsSchema = z.strictObject({
+  /** Site wordmark displayed in headers and page titles. */
+  siteName: z.string().trim().max(80),
+  /** Dominant hex accent color (light/dark variants derived automatically). */
+  brandColor: z.string().trim().regex(HEX_COLOR_RE, 'Must be a 6-digit hex color like #1e50ff'),
+  /** Optional base64 PNG/JPEG/WebP logo image stored safely as a data URL. */
+  logoDataUrl: z
+    .string()
+    .max(300_000)
+    .refine((value) => value === '' || SAFE_LOGO_DATA_URL_RE.test(value), 'Logo must be a PNG, JPEG, or WebP image'),
   /** Printed in the app header and the PDF. */
   companyName: z.string().trim().max(80),
   /** When false the scanner is open to anyone with the link. */

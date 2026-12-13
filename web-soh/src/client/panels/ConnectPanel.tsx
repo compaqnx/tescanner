@@ -70,7 +70,7 @@ export function ConnectPanel({ compat, onConnected, onBack }: Props) {
         >
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
                 <Icon name="bluetooth" size={22} />
               </span>
               {!bleReady && <StatusText tone="unknown">{t('connect.notSupported')}</StatusText>}
@@ -100,7 +100,7 @@ export function ConnectPanel({ compat, onConnected, onBack }: Props) {
         >
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
                 <Icon name="usb" size={22} />
               </span>
               {!serialReady && <StatusText tone="unknown">{t('connect.notSupported')}</StatusText>}
@@ -146,7 +146,7 @@ export function ConnectPanel({ compat, onConnected, onBack }: Props) {
         <div className="surface-card flex flex-col justify-between p-5 sm:p-6 gap-5 hover:border-[var(--accent)] transition-colors">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--good-soft)] text-[var(--good)]">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] bg-[var(--good-soft)] text-[var(--good)]">
                 <Icon name="play" size={22} />
               </span>
               <StatusText tone="info">DEMO</StatusText>

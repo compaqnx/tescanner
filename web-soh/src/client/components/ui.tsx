@@ -10,7 +10,7 @@ const PATHS = {
   check: 'M5 12l5 5L20 7',
   alert: 'M12 3l10 18H2zM12 10v4M12 17.5v.5',
   info: 'M12 22a10 10 0 100-20 10 10 0 000 20zM12 11v6M12 7.5v.5',
-  sun: 'M12 17a5 5 0 100-10 5 5 0 000 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
+  sun: 'M12 17a5 5 0 100-10 5 5 0 000 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 1.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
   moon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z',
   monitor: 'M3 4h18v12H3zM8 20h8M12 16v4',
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
@@ -34,6 +34,10 @@ const PATHS = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M18 6L6 18M6 6l12 12',
+  chevronDown: 'M6 9l6 6 6-6',
+  arrowRight: 'M5 12h14M13 6l6 6-6 6',
+  image: 'M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM8.5 10a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM21 15l-5-5L5 21',
+  palette: 'M12 3a9 9 0 000 18c1.5 0 2.5-1 2.5-2.2 0-.6-.2-1.1-.5-1.5-.3-.4-.5-.9-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 004-4c0-4-4-7.2-9-7.2zM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M16.5 10.5h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -54,6 +58,35 @@ export function Icon({ name, size = 18, className = '' }: { name: IconName; size
     >
       <path d={PATHS[name]} />
     </svg>
+  );
+}
+
+/** Architectural brand mark + optional uploaded logo image, shared across Client, Account, and Admin headers. */
+export function BrandMark({ siteName, logoDataUrl }: { siteName: string; logoDataUrl: string | null }) {
+  if (logoDataUrl) {
+    return (
+      <img
+        src={logoDataUrl}
+        alt={siteName}
+        referrerPolicy="no-referrer"
+        className="h-7 w-auto max-w-[128px] rounded-[4px] object-contain shrink-0"
+      />
+    );
+  }
+  return (
+    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent)] text-[var(--accent-fg)]">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <rect x="2" y="2" width="3.5" height="3.5" rx="0.5" />
+        <rect x="6.5" y="2" width="3.5" height="3.5" rx="0.5" opacity="0.7" />
+        <rect x="11" y="2" width="3" height="3.5" rx="0.5" opacity="0.45" />
+        <rect x="2" y="6.5" width="3.5" height="3.5" rx="0.5" opacity="0.7" />
+        <rect x="6.5" y="6.5" width="3.5" height="3.5" rx="0.5" />
+        <rect x="11" y="6.5" width="3" height="3.5" rx="0.5" opacity="0.7" />
+        <rect x="2" y="11" width="3.5" height="3" rx="0.5" opacity="0.45" />
+        <rect x="6.5" y="11" width="3.5" height="3" rx="0.5" opacity="0.7" />
+        <rect x="11" y="11" width="3" height="3" rx="0.5" />
+      </svg>
+    </span>
   );
 }
 
@@ -78,8 +111,8 @@ export function Card({
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[var(--border)]">
           <div className="flex items-center gap-2.5 min-w-0">
             {icon && (
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
-                <Icon name={icon} size={17} />
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
+                <Icon name={icon} size={16} />
               </span>
             )}
             <div className="min-w-0">
@@ -119,7 +152,7 @@ export function Banner({
 
   return (
     <div
-      className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed ${styles} ${className}`}
+      className={`flex items-start gap-3 rounded-[6px] border px-4 py-3 text-sm leading-relaxed ${styles} ${className}`}
       role={kind === 'info' ? 'note' : 'alert'}
     >
       <span className={`mt-0.5 shrink-0 ${iconColor}`}>

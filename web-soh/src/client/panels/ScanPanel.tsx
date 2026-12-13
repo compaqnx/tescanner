@@ -168,7 +168,7 @@ export function ScanPanel({ state, focusLost, onStop, onRetry, onBack }: Props) 
             {copied ? t('scan.copiedLog') : t('scan.copyLog')}
           </button>
         </summary>
-        <div className="mt-4 max-h-64 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3.5 mono text-xs text-[var(--text-2)] whitespace-pre-wrap break-words space-y-1">
+        <div className="mt-4 max-h-64 overflow-auto rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 mono text-xs text-[var(--text-2)] whitespace-pre-wrap break-words space-y-1">
           {state.log.slice(-200).map((entry, i) => (
             <div key={i}>
               <span className="text-[var(--text-3)] mr-2.5">{(entry.at / 1000).toFixed(1)}s</span>

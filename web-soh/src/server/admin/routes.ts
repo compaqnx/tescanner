@@ -29,6 +29,7 @@ import { renderReportPdf } from '../pdf/buildReport.js';
 import { databaseFile } from '../store/db.js';
 import { reportsToCsv } from '../store/reports.js';
 import { SettingsPatchSchema } from '../store/settings.js';
+import { buildZip, collectProjectFiles } from '../utils/zip.js';
 import { adminAccount, clientEpoch } from './account.js';
 
 const LOCK_AFTER = 5;
@@ -82,7 +83,7 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         reply.header('Cache-Control', 'no-store');
       });
       admin.addHook('preHandler', async (request, reply) => {
-        const open = request.routeOptions.url === '/api/admin/session';
+        const open = request.routeOptions.url === '/api/admin/session' || request.routeOptions.url === '/api/admin/setup';
         if (!open && !ctx.isAdmin(request)) return reply.code(401).send({ error: 'admin authentication required' });
       });
 
@@ -91,6 +92,18 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         configured: adminAccount.isConfigured(store),
         authenticated: ctx.isAdmin(request),
       }));
+
+      admin.post('/setup', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
+        if (adminAccount.isConfigured(store)) {
+          return reply.code(403).send({ error: 'already configured' });
+        }
+        const parsed = z.strictObject({ password: z.string().min(PASSWORD_MIN_LENGTH).max(200) }).safeParse(request.body);
+        if (!parsed.success) return bad(reply, parsed.error);
+        await adminAccount.setPassword(store, parsed.data.password);
+        ctx.startAdminSession(reply);
+        ctx.log(request, { level: 'info', type: 'admin.login', message: 'Admin password configured (initial setup)' });
+        return { authenticated: true };
+      });
 
       admin.post('/session', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
         const now = Date.now();
@@ -313,6 +326,15 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         const removed = store.purge();
         audit(request, `Retention applied: ${removed.reports} reports and ${removed.events} log entries removed`);
         return removed;
+      });
+
+      admin.get('/export.zip', async (request, reply) => {
+        const archive = buildZip(collectProjectFiles(process.cwd(), 'web-soh'));
+        audit(request, 'Exported web-soh source ZIP');
+        return reply
+          .header('Content-Type', 'application/zip')
+          .header('Content-Disposition', 'attachment; filename="tescanner-web-soh-updated.zip"')
+          .send(archive);
       });
     },
     { prefix: '/api/admin' },

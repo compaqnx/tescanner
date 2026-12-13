@@ -1,4 +1,5 @@
 /** Calls to the report service. Same-origin only; cookies are HttpOnly. */
+import type { Branding } from '../shared/branding';
 import type { ScanReport } from '../shared/report';
 import type { Entitlements, Tier } from '../shared/tiers';
 
@@ -17,6 +18,7 @@ export interface SessionInfo {
   authRequired: boolean;
   authenticated: boolean;
   company: string | null;
+  branding?: Branding;
   /** Maintenance message: logins and reports are paused. */
   maintenance?: string | null;
   tier: Tier;
@@ -98,6 +100,10 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   });
   if (response.status === 204) return undefined as T;
   return json<T>(response);
+}
+
+export async function getBranding(): Promise<Branding> {
+  return json<Branding>(await fetch('/api/branding', { credentials: 'same-origin' }));
 }
 
 export async function getSession(): Promise<SessionInfo> {

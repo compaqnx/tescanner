@@ -2,61 +2,67 @@
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  --bg: #f8fafc;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --surface-3: #e2e8f0;
-  --text: #0f172a;
-  --text-2: #475569;
-  --text-3: #64748b;
-  --border: #e2e8f0;
-  --line: #e2e8f0;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-2: #0284c7;
-  --accent-soft: rgba(29, 78, 216, 0.09);
+  --surface-2: #f6f7f9;
+  --surface-3: #ebedf2;
+  --text: #0a0a0c;
+  --text-2: #4b5563;
+  --text-3: #6b7280;
+  --border: #e5e7eb;
+  --line: #e5e7eb;
+  --accent: #1e50ff;
+  --accent-hover: #173fd1;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(30, 80, 255, 0.09);
+  --ink-btn-bg: #0a0a0c;
+  --ink-btn-hover: #27272a;
+  --ink-btn-text: #ffffff;
   --good: #059669;
-  --good-soft: rgba(5, 150, 105, 0.1);
+  --good-soft: rgba(5, 150, 105, 0.09);
   --watch: #d97706;
-  --watch-soft: rgba(217, 119, 6, 0.11);
+  --watch-soft: rgba(217, 119, 6, 0.1);
   --bad: #dc2626;
-  --bad-soft: rgba(220, 38, 38, 0.1);
-  --info: #0284c7;
-  --info-soft: rgba(2, 132, 199, 0.1);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --radius: 14px;
-  --radius-sm: 10px;
-  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
-  --font-sans: 'DM Sans', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --bad-soft: rgba(220, 38, 38, 0.09);
+  --info: #1e50ff;
+  --info-soft: rgba(30, 80, 255, 0.08);
+  --shadow-sm: 0 1px 2px rgba(10, 10, 12, 0.04);
+  --shadow: 0 8px 24px rgba(10, 10, 12, 0.06), 0 1px 2px rgba(10, 10, 12, 0.04);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root[data-theme='dark'],
 :root.dark {
-  --bg: #0b0f17;
-  --surface: #111827;
-  --surface-2: #161f30;
-  --surface-3: #1e293b;
-  --text: #f1f5f9;
-  --text-2: #94a3b8;
-  --text-3: #64748b;
-  --border: #1e293b;
-  --line: #1e293b;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-2: #38bdf8;
-  --accent-soft: rgba(59, 130, 246, 0.14);
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-2: #18181c;
+  --surface-3: #24242b;
+  --text: #fafafa;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --border: #26262e;
+  --line: #26262e;
+  --accent: #4d74ff;
+  --accent-hover: #6d8cff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(77, 116, 255, 0.15);
+  --ink-btn-bg: #fafafa;
+  --ink-btn-hover: #e4e4e7;
+  --ink-btn-text: #09090b;
   --good: #10b981;
   --good-soft: rgba(16, 185, 129, 0.14);
   --watch: #f59e0b;
   --watch-soft: rgba(245, 158, 11, 0.14);
   --bad: #f43f5e;
-  --bad-soft: rgba(244, 63, 94, 0.15);
-  --info: #38bdf8;
-  --info-soft: rgba(56, 189, 248, 0.14);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --bad-soft: rgba(244, 63, 94, 0.14);
+  --info: #4d74ff;
+  --info-soft: rgba(77, 116, 255, 0.14);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 @layer base {
@@ -78,7 +84,7 @@
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.028em;
     text-wrap: balance;
   }
 
@@ -119,7 +125,7 @@
 
 .input-control {
   width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -146,8 +152,8 @@
   justify-content: center;
   gap: 0.5rem;
   min-height: 40px;
-  padding: 0.5rem 1rem;
-  border-radius: 10px;
+  padding: 0.55rem 1.05rem;
+  border-radius: 6px;
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1.2;
@@ -161,18 +167,30 @@
 }
 
 .btn-base:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
+/* Primary action driven by the Admin dominant color */
 .btn-primary {
   background-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
   border: 1px solid transparent;
 }
 
 .btn-primary:hover:not(:disabled) {
   background-color: var(--accent-hover);
+}
+
+/* High-contrast Swiss ink button matching screenshot hero primary button */
+.btn-ink {
+  background-color: var(--ink-btn-bg);
+  color: var(--ink-btn-text);
+  border: 1px solid transparent;
+}
+
+.btn-ink:hover:not(:disabled) {
+  background-color: var(--ink-btn-hover);
 }
 
 .btn-secondary {

@@ -200,7 +200,7 @@ function NewCode({ code, label, onClose }: { code: string; label: string; onClos
     <Card title={t('codes.newTitle', { label })} icon="check" className="border-[var(--good)]">
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <code className="mono text-2xl font-bold tracking-wider px-4 py-2.5 rounded-xl bg-[var(--surface-2)] border border-dashed border-[var(--border)] select-all">
+          <code className="mono text-2xl font-bold tracking-wider px-4 py-2.5 rounded-[6px] bg-[var(--surface-2)] border border-dashed border-[var(--border)] select-all">
             {code}
           </code>
           <button type="button" className="btn-base btn-secondary" onClick={() => copy(code, 'code')}>

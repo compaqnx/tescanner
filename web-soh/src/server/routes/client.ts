@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { assess } from '../../shared/health.js';
+import { DEFAULT_SITE_NAME } from '../../shared/branding.js';
 import { ScanReportSchema, TransportKindSchema, type ScanReport } from '../../shared/report.js';
 import { entitlements } from '../../shared/tiers.js';
 import { enabledProviders } from '../oauth.js';
@@ -64,6 +65,16 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
     return { codeId, codeLabel };
   };
 
+  app.get('/api/branding', async () => {
+    const settings = store.settings.get();
+    return {
+      siteName: settings.siteName || DEFAULT_SITE_NAME,
+      brandColor: settings.brandColor,
+      logoDataUrl: settings.logoDataUrl || null,
+      company: settings.companyName || null,
+    };
+  });
+
   app.get('/api/session', async (request) => {
     const settings = store.settings.get();
     const caller = ctx.caller(request);
@@ -73,6 +84,11 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       authRequired: settings.requireCode,
       authenticated: caller.tier !== 'visitor',
       company: settings.companyName || null,
+      branding: {
+        siteName: settings.siteName || DEFAULT_SITE_NAME,
+        brandColor: settings.brandColor,
+        logoDataUrl: settings.logoDataUrl || null,
+      },
       maintenance: maintenanceMessage(),
       tier: caller.tier,
       entitlements: entitlements(caller.tier),

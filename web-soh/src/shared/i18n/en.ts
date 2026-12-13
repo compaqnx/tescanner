@@ -380,6 +380,10 @@ export const en = {
   'results.cellClickHint': 'Hover or tap any cell bar to inspect voltage and pack delta.',
   'account.sohTrend': 'SOH trend',
   'common.menu': 'Menu',
+  'nav.vehicles': 'Vehicles',
+  'nav.admin': 'Admin',
+  'hero.startScan': 'Connect adapter',
+  'hero.tryDemo': 'Run demo scan',
 } as const;
 
 export type MessageKey = keyof typeof en;

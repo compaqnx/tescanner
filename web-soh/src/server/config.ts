@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { DEFAULT_BRAND_COLOR, DEFAULT_SITE_NAME } from '../shared/branding.js';
 import type { Settings } from './store/settings.js';
 
 const EnvSchema = z.object({
@@ -155,6 +156,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apple,
     smtp,
     defaults: {
+      siteName: DEFAULT_SITE_NAME,
+      brandColor: DEFAULT_BRAND_COLOR,
+      logoDataUrl: '',
       companyName: parsed.COMPANY_NAME.trim(),
       requireCode: production || accessCodes.length > 0,
       reportStorage: 'summary',

@@ -115,7 +115,7 @@ export function SignIn({
   return (
     <form className="surface-card w-full p-6 sm:p-8 space-y-5" onSubmit={submit}>
       <div className="flex items-center gap-3">
-        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
           <Icon name={mode === 'signUp' ? 'plus' : 'lock'} size={20} />
         </span>
         <h1 className="text-xl font-bold text-[var(--text)]">{title ?? t(heading[mode])}</h1>

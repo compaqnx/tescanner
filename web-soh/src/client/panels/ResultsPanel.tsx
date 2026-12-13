@@ -220,7 +220,7 @@ export function ResultsPanel({
       )}
 
       {/* Interactive section filter tabs */}
-      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
+      <div className="flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
         {(
           [
             ['all', 'results.tab.all'],
