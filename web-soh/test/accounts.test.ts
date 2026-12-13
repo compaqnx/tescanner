@@ -194,6 +194,110 @@ describe('battery passports', () => {
     await app.close();
   });
 
+  it('shares a car without a VIN from its newest scan, and reuses a live link', async () => {
+    const app = await setup();
+    const user = await signUp(app, 'alex@example.com');
+    const scan = teslaScan();
+    delete scan.vehicle.vin;
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: scan });
+    const cars = (await app.inject({ method: 'GET', url: '/api/account/cars', headers: user })).json() as {
+      items: Array<{ vin: string | null; latestReportId: string }>;
+    };
+    expect(cars.items[0]).toMatchObject({ vin: null, latestReportId: scan.meta.scanId });
+
+    // What the account page sends for this car: once failed with "choose a car or a scan".
+    const created = await app.inject({ method: 'POST', url: '/api/account/passports', headers: user, payload: { reportId: scan.meta.scanId } });
+    expect(created.statusCode).toBe(200);
+    const passport = created.json() as { id: number; slug: string; vin: string | null; reportId: string; reportCount: number; reused: boolean };
+    expect(passport).toMatchObject({ vin: null, reportId: scan.meta.scanId, reportCount: 1, reused: false });
+    expect((await app.inject({ method: 'GET', url: `/p/${passport.slug}` })).statusCode).toBe(200);
+
+    // Share from the results screen again: the same link comes back, no duplicate.
+    const again = await app.inject({ method: 'POST', url: '/api/account/passports', headers: user, payload: { reportId: scan.meta.scanId, reuse: true } });
+    expect(again.json()).toMatchObject({ id: passport.id, reused: true });
+    expect(((await app.inject({ method: 'GET', url: '/api/account/passports', headers: user })).json() as { items: unknown[] }).items).toHaveLength(1);
+    await app.close();
+  });
+
+  it('turns a scan with a VIN into a passport of the whole car', async () => {
+    const app = await setup();
+    const user = await signUp(app, 'alex@example.com');
+    const first = teslaScan();
+    const second = teslaScan();
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: first });
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: second });
+    const created = (
+      await app.inject({ method: 'POST', url: '/api/account/passports', headers: user, payload: { reportId: second.meta.scanId, reuse: true } })
+    ).json() as { vin: string; reportId: string | null; reportCount: number };
+    expect(created).toMatchObject({ vin: '5YJSA1E26HF000000', reportId: null, reportCount: 2 });
+    // Another account's scan id is refused.
+    const other = await signUp(app, 'sam@example.com');
+    expect((await app.inject({ method: 'POST', url: '/api/account/passports', headers: other, payload: { reportId: first.meta.scanId } })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('opens the passport from the QR code only while it is shared', async () => {
+    const app = await setup();
+    const user = await signUp(app, 'alex@example.com');
+    const scan = teslaScan();
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: scan });
+
+    // Not shared yet: a notice that names no car.
+    const notShared = await app.inject({ method: 'GET', url: `/v/${scan.meta.scanId}` });
+    expect(notShared.statusCode).toBe(200);
+    expect(notShared.body).toContain('Battery report not shared');
+    expect(notShared.body).not.toContain('5YJSA1E26HF000000');
+    expect(notShared.headers['x-robots-tag']).toContain('noindex');
+
+    const passport = (await app.inject({ method: 'POST', url: '/api/account/passports', headers: user, payload: { reportId: scan.meta.scanId } })).json() as {
+      id: number;
+      slug: string;
+    };
+    const shared = await app.inject({ method: 'GET', url: `/v/${scan.meta.scanId}` });
+    expect(shared.statusCode).toBe(302);
+    expect(shared.headers.location).toBe(`/p/${passport.slug}`);
+
+    await app.inject({ method: 'PATCH', url: `/api/account/passports/${passport.id}`, headers: user, payload: { revoked: true } });
+    expect((await app.inject({ method: 'GET', url: `/v/${scan.meta.scanId}` })).statusCode).toBe(200);
+
+    const unknown = await app.inject({ method: 'GET', url: '/v/00000000-0000-4000-8000-000000000000?lang=ro' });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.body).toContain('Raportul bateriei nu este partajat');
+    expect((await app.inject({ method: 'GET', url: '/v/not-an-id' })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('never shares a demo scan, and gives absolute links without PUBLIC_URL', async () => {
+    const app = await setup({ PUBLIC_URL: '' });
+    const user = await signUp(app, 'alex@example.com');
+    const demo = teslaScan();
+    demo.meta.adapter.transport = 'simulator';
+    await app.inject({ method: 'POST', url: '/api/report', headers: user, payload: demo });
+    const refused = await app.inject({ method: 'POST', url: '/api/account/passports', headers: user, payload: { reportId: demo.meta.scanId } });
+    expect(refused.json()).toMatchObject({ error: 'demo scan' });
+    expect(((await app.inject({ method: 'GET', url: '/api/account/cars', headers: user })).json() as { items: unknown[] }).items).toHaveLength(0);
+
+    const real = teslaScan();
+    await app.inject({ method: 'POST', url: '/api/scans', headers: user, payload: real });
+    const shared = (
+      await app.inject({ method: 'POST', url: '/api/account/passports', headers: { ...user, host: 'soh.local:8443' }, payload: { reportId: real.meta.scanId } })
+    ).json() as { url: string; reportCount: number };
+    expect(shared.url).toMatch(/^http:\/\/soh\.local:8443\/p\/[a-z0-9]+$/);
+    // The demo scan of the same VIN is not counted in the passport.
+    expect(shared.reportCount).toBe(1);
+    await app.close();
+  });
+
+  it('prints the QR link into the PDF report', async () => {
+    const { renderReportPdf } = await import('../src/server/pdf/buildReport');
+    const scan = teslaScan();
+    const plain = await renderReportPdf(scan, { id: scan.meta.scanId });
+    const withQr = await renderReportPdf(scan, { id: scan.meta.scanId, verifyUrl: 'https://soh.example.com/v/{id}' });
+    expect(withQr.pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    // The code adds a few hundred drawn modules to the page.
+    expect(withQr.pdf.length).toBeGreaterThan(plain.pdf.length + 500);
+  });
+
   it('refuses to share a car the account has not scanned', async () => {
     const app = await setup();
     const user = await signUp(app, 'alex@example.com');

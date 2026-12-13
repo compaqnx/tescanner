@@ -58,7 +58,7 @@ function newSlug(): string {
   return Array.from(randomBytes(32), (byte) => alphabet[byte % alphabet.length]).join('').slice(0, 24);
 }
 
-const COUNT_SQL = `(SELECT COUNT(*) FROM reports r WHERE r.user_id = p.user_id
+const COUNT_SQL = `(SELECT COUNT(*) FROM reports r WHERE r.user_id = p.user_id AND r.transport != 'simulator'
     AND (p.report_id IS NOT NULL AND r.id = p.report_id OR p.vin IS NOT NULL AND r.vin = p.vin)) AS report_count`;
 
 export class PassportStore {
@@ -119,6 +119,31 @@ export class PassportStore {
       .prepare(`SELECT p.*, ${COUNT_SQL} FROM passports p WHERE p.user_id = ? ORDER BY p.created_at DESC`)
       .all(userId)
       .map(fromRow);
+  }
+
+  /** A live link that already shares exactly this car (VIN) or this one scan: shared again instead of a duplicate. */
+  findLive(userId: number, target: { vin: string | null; reportId: string | null }, now = Date.now()): PassportRecord | null {
+    const rows = target.vin
+      ? this.db.prepare(`SELECT p.*, ${COUNT_SQL} FROM passports p WHERE p.user_id = ? AND p.vin = ? ORDER BY p.created_at DESC`).all(userId, target.vin)
+      : this.db
+          .prepare(`SELECT p.*, ${COUNT_SQL} FROM passports p WHERE p.user_id = ? AND p.vin IS NULL AND p.report_id = ? ORDER BY p.created_at DESC`)
+          .all(userId, target.reportId);
+    return rows.map(fromRow).find((passport) => this.isLive(passport, now)) ?? null;
+  }
+
+  /**
+   * The live link a printed QR code should open: one that shares this scan, or
+   * the car it was taken from. Null when the owner shares neither.
+   */
+  liveForReport(userId: number, report: { id: string; vin: string | null }, now = Date.now()): PassportRecord | null {
+    const rows = this.db
+      .prepare(
+        `SELECT p.*, ${COUNT_SQL} FROM passports p WHERE p.user_id = ?
+           AND (p.report_id = ? OR (p.vin IS NOT NULL AND p.vin = ?)) ORDER BY p.created_at DESC`,
+      )
+      .all(userId, report.id, report.vin ?? null)
+      .map(fromRow);
+    return rows.find((passport) => this.isLive(passport, now)) ?? null;
   }
 
   setRevoked(userId: number, id: number, revoked: boolean, now = Date.now()): PassportRecord | null {

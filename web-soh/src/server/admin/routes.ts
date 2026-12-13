@@ -284,7 +284,11 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         const id = (request.params as { id: string }).id;
         const report = store.reports.getReport(id);
         if (!report) return reply.code(404).send({ error: 'report not stored' });
-        const rendered = await renderReportPdf(report, { id, companyName: store.settings.get().companyName || undefined });
+        const rendered = await renderReportPdf(report, {
+          id,
+          companyName: store.settings.get().companyName || undefined,
+          verifyUrl: ctx.publicLink(request, '/v/{id}'),
+        });
         const vinPart = report.vehicle.vin ? report.vehicle.vin.slice(-6) : report.meta.profileId;
         return reply
           .header('Content-Type', 'application/pdf')

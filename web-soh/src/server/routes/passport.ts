@@ -117,6 +117,62 @@ export function registerPassportRoutes(app: FastifyInstance, ctx: Context): void
     reply.header('Content-Type', 'text/css; charset=utf-8').header('Cache-Control', 'public, max-age=3600').send(STYLE),
   );
 
+  /**
+   * Where the QR code of a PDF report or summary image leads. It opens the
+   * owner's battery passport when one is live for that scan or car; otherwise
+   * it says so, and shows nothing about the car.
+   */
+  app.get('/v/:id', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const requested = (request.query as { lang?: string }).lang;
+    const record = /^[0-9a-f-]{36}$/i.test(id) ? store.reports.get(id.toLowerCase()) : null;
+    const passport = record?.userId != null ? store.passports.liveForReport(record.userId, { id: record.id, vin: record.vin }) : null;
+    if (passport) {
+      return reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow').redirect(`/p/${passport.slug}`, 302);
+    }
+
+    const settings = store.settings.get();
+    const siteName = settings.siteName || DEFAULT_SITE_NAME;
+    const fromHeader = (request.headers['accept-language'] ?? '').toLowerCase().slice(0, 2);
+    const locale: Locale = (LOCALES as readonly string[]).includes(requested ?? '')
+      ? (requested as Locale)
+      : (LOCALES as readonly string[]).includes(fromHeader)
+        ? (fromHeader as Locale)
+        : 'en';
+    const t = translator(locale);
+    const title = t('verify.notShared.title');
+    const issued = record
+      ? `<p class="sub">${escape(t('verify.issued', { site: siteName, date: formatDateTime(locale, new Date(record.scannedAt).toISOString()) }))}</p>`
+      : '';
+    const body = `
+<section class="card">
+  <h1>${escape(title)}</h1>
+  <p class="sub">${escape(t(record ? 'verify.notShared.body' : 'verify.unknown.body'))}</p>
+  ${issued}
+</section>
+<section class="card">
+  <h2>${escape(t('verify.buyer.title'))}</h2>
+  <p class="sub">${escape(t('verify.buyer.body'))}</p>
+</section>
+<footer>${escape(t('passport.footer'))}</footer>`;
+    return reply
+      .code(record ? 200 : 404)
+      .header('Content-Type', 'text/html; charset=utf-8')
+      .header('Cache-Control', 'no-store')
+      .header('X-Robots-Tag', 'noindex, nofollow')
+      .send(
+        page({
+          title,
+          description: t(record ? 'verify.notShared.body' : 'verify.unknown.body'),
+          body,
+          locale,
+          siteName,
+          brandColor: settings.brandColor,
+          logoDataUrl: settings.logoDataUrl,
+        }),
+      );
+  });
+
   app.get('/p/:slug', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
     const slug = (request.params as { slug: string }).slug;
     const requested = (request.query as { lang?: string }).lang;

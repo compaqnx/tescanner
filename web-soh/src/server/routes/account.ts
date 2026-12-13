@@ -54,6 +54,10 @@ const PassportSchema = z.strictObject({
   showVin: z.boolean().optional(),
   showCells: z.boolean().optional(),
   expiresInDays: z.number().int().min(1).max(3650).nullish(),
+  /** Return a live link that already shares the same car or scan instead of making another. */
+  reuse: z.boolean().optional(),
+  /** 'car' (default): a scan of a car with a VIN shares the car's history. 'scan': only that scan. */
+  scope: z.enum(['car', 'scan']).optional(),
 });
 
 /** Sign-in attempts per IP: slows down guessing without locking out an account. */
@@ -292,7 +296,11 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
     if (!record || record.userId !== user.id) return reply.code(404).send({ error: 'not found' });
     const report = store.reports.getReport(id);
     if (!report) return reply.code(404).send({ error: 'report not stored' });
-    const rendered = await renderReportPdf(report, { id, companyName: store.settings.get().companyName || undefined });
+    const rendered = await renderReportPdf(report, {
+      id,
+      companyName: store.settings.get().companyName || undefined,
+      verifyUrl: ctx.publicLink(request, '/v/{id}'),
+    });
     const vinPart = report.vehicle.vin ? report.vehicle.vin.slice(-6) : report.meta.profileId;
     return reply
       .header('Content-Type', 'application/pdf')
@@ -309,38 +317,47 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
 
   // ------------------------------------------------------------ passports
 
-  const passportView = (record: ReturnType<typeof store.passports.create>) => ({
+  // Absolute even without PUBLIC_URL: the link is copied, sent and drawn into a QR code.
+  const passportView = (request: FastifyRequest, record: ReturnType<typeof store.passports.create>) => ({
     ...record,
-    url: link(`/p/${record.slug}`),
+    url: ctx.publicLink(request, `/p/${record.slug}`),
     live: store.passports.isLive(record),
   });
 
   app.get('/api/account/passports', { preHandler: requireUser }, async (request) => ({
-    items: store.passports.listByUser(userOf(request).id).map(passportView),
+    items: store.passports.listByUser(userOf(request).id).map((record) => passportView(request, record)),
   }));
 
   app.post('/api/account/passports', { preHandler: requireUser }, async (request, reply) => {
     const parsed = PassportSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid details' });
     const user = userOf(request);
-    const { vin, reportId, expiresInDays, ...rest } = parsed.data;
-    if (!vin && !reportId) return reply.code(400).send({ error: 'choose a car or a scan' });
+    const { vin: givenVin, reportId, expiresInDays, reuse, scope, ...rest } = parsed.data;
+    if (!givenVin && !reportId) return reply.code(400).send({ error: 'choose a car or a scan' });
+    let vin = givenVin ?? null;
     // Only the owner's own data may be shared.
-    if (vin && !store.reports.list({ userId: user.id, limit: 1000 }).items.some((item) => item.vin === vin)) {
+    if (reportId) {
+      const record = store.reports.get(reportId);
+      if (!record || record.userId !== user.id) return reply.code(404).send({ error: 'scan not found' });
+      // A demo scan is made-up data: it never becomes a passport a buyer could trust.
+      if (record.transport === 'simulator') return reply.code(400).send({ error: 'demo scan' });
+      // A scan of a car with a VIN shares that car's whole history, unless only this scan was asked for.
+      if (!vin && scope !== 'scan') vin = record.vin;
+    } else if (vin && !store.reports.list({ userId: user.id, limit: 1000 }).items.some((item) => item.vin === vin)) {
       return reply.code(404).send({ error: 'no scan of that car' });
     }
-    if (!vin && reportId) {
-      const record = store.reports.get(reportId);
-      if (!record || record.userId !== user.id) return reply.code(404).send({ error: 'not found' });
+    const target = { vin, reportId: vin ? null : (reportId ?? null) };
+    if (reuse) {
+      const existing = store.passports.findLive(user.id, target);
+      if (existing) return { ...passportView(request, existing), reused: true };
     }
     const record = store.passports.create(user.id, {
       ...rest,
-      vin: vin ?? null,
-      reportId: reportId ?? null,
+      ...target,
       expiresAt: expiresInDays ? Date.now() + expiresInDays * 86_400_000 : null,
     });
     ctx.log(request, { level: 'info', type: 'passport.created', message: `Passport shared: ${record.label ?? record.vin ?? record.slug}`, data: { userId: user.id } });
-    return passportView(record);
+    return { ...passportView(request, record), reused: false };
   });
 
   app.patch('/api/account/passports/:id', { preHandler: requireUser }, async (request, reply) => {
@@ -355,7 +372,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
     });
     if (!record) return reply.code(404).send({ error: 'not found' });
     if (revoked !== undefined) record = store.passports.setRevoked(user.id, id, revoked)!;
-    return passportView(record);
+    return passportView(request, record);
   });
 
   app.delete('/api/account/passports/:id', { preHandler: requireUser }, async (request, reply) => {

@@ -67,6 +67,11 @@ export interface RenderOptions {
   companyName?: string;
   /** Reuse an existing report id (re-download from the history). */
   id?: string;
+  /**
+   * Where the printed QR code points, with {id} standing for the report id:
+   * the owner's battery passport when it is shared, a short notice otherwise.
+   */
+  verifyUrl?: string;
 }
 
 export interface RenderedReport {
@@ -102,6 +107,19 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
         };
 
   const verdictColor = VERDICT_COLOR[health.verdict];
+  const verifyLink = options.verifyUrl?.replace('{id}', encodeURIComponent(id));
+  const qrColumn: Content[] = verifyLink
+    ? [
+        {
+          width: 92,
+          margin: [8, 10, 0, 0],
+          stack: [
+            { qr: verifyLink, fit: 84, eccLevel: 'M', alignment: 'center' },
+            { text: t('report.qrCaption'), fontSize: 6.5, color: COLORS.muted, alignment: 'center', margin: [0, 4, 0, 0] },
+          ],
+        } as Content,
+      ]
+    : [];
   const summary: Content = {
     columns: [
       { svg: gaugeSvg(health.sohPct, verdictColor, 'SOH', health.sohPct === null ? '—' : `${num(health.sohPct, 1)}%`), width: 150 },
@@ -123,6 +141,7 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
           },
         ],
       },
+      ...qrColumn,
     ],
   };
 

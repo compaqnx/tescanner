@@ -218,7 +218,11 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       const fields = codeFields(request);
       let rendered;
       try {
-        rendered = await renderReportPdf(report, { id: report.meta.scanId, companyName: settings.companyName || undefined });
+        rendered = await renderReportPdf(report, {
+          id: report.meta.scanId,
+          companyName: settings.companyName || undefined,
+          verifyUrl: ctx.publicLink(request, '/v/{id}'),
+        });
       } catch (error) {
         request.log.error({ err: error }, 'report rendering failed');
         ctx.log(request, { level: 'error', type: 'report.failed', message: `PDF rendering failed: ${(error as Error).message}`, ...logFields(request) });

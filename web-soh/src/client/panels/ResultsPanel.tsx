@@ -7,7 +7,10 @@ import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
 import { VISITOR_LOCKED } from '../../shared/tiers';
 import { checkVin } from '../../shared/vin';
-import { downloadReportPdf, saveScan, type SessionInfo } from '../api';
+import { ApiError, createPassport, downloadReportPdf, saveScan, type Passport, type SessionInfo } from '../api';
+import { PassportLink } from '../components/PassportLink';
+import { downloadCanvas, verifyUrl } from '../qr';
+import { renderSummaryImage, summaryFilename } from '../summaryImage';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
 import { Gauge } from '../components/Gauge';
@@ -35,7 +38,7 @@ export function ResultsPanel({
   session: SessionInfo;
   onNavigate(path: string): void;
 }) {
-  const { t, locale } = usePreferences();
+  const { t, locale, branding } = usePreferences();
   const [operator, setOperator] = useState<OperatorInput>({});
   const [activeTab, setActiveTab] = useState<ResultsTab>('all');
   const report = useMemo(() => applyOperatorInput(scanned, operator), [scanned, operator]);
@@ -47,6 +50,48 @@ export function ResultsPanel({
   const [saved, setSaved] = useState<'saving' | 'saved' | 'off' | 'failed' | null>(null);
 
   const can = session.entitlements;
+  const scanId = report.meta.scanId;
+  const isDemo = report.meta.adapter.transport === 'simulator';
+  const [imaging, setImaging] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [passport, setPassport] = useState<Passport | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  const summaryImage = async () => {
+    setImaging(true);
+    setError(null);
+    try {
+      const canvas = await renderSummaryImage({
+        report: localized,
+        health,
+        t,
+        locale,
+        branding,
+        qrUrl: scanId ? verifyUrl(scanId) : undefined,
+        reportId: scanId,
+      });
+      await downloadCanvas(canvas, summaryFilename(localized));
+    } catch (e) {
+      setError(t('results.summaryImageFailed', { message: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setImaging(false);
+    }
+  };
+
+  const share = async () => {
+    setShareError(null);
+    if (!session.user) return setShareError(t('share.needAccount'));
+    if (!scanId || saved !== 'saved') return setShareError(t('share.needSaved'));
+    setSharing(true);
+    try {
+      setPassport(await createPassport({ reportId: scanId, reuse: true, label: carTitle }));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : e instanceof Error ? e.message : String(e);
+      setShareError(code === 'scan not found' ? t('share.needSaved') : t('share.failed', { message: code }));
+    } finally {
+      setSharing(false);
+    }
+  };
 
   useEffect(() => {
     if (report.meta.adapter.transport === 'simulator') return;
@@ -66,7 +111,7 @@ export function ResultsPanel({
     try {
       await downloadReportPdf(localized);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(t('results.downloadFailed', { message: e instanceof Error ? e.message : String(e) }));
     } finally {
       setDownloading(false);
     }
@@ -122,6 +167,18 @@ export function ResultsPanel({
                   {t('tier.createAccount')}
                 </button>
               )}
+              {can.pdf && (
+                <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={summaryImage} disabled={imaging}>
+                  <Icon name="image" size={16} />
+                  {imaging ? t('results.summaryImageBusy') : t('results.summaryImage')}
+                </button>
+              )}
+              {session.user && !isDemo && (
+                <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={share} disabled={sharing || saved === 'saving'}>
+                  <Icon name="external" size={16} />
+                  {sharing ? t('share.busy') : t('share.button')}
+                </button>
+              )}
               <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={onNewScan}>
                 <Icon name="refresh" size={16} />
                 {t('results.newScan')}
@@ -161,6 +218,26 @@ export function ResultsPanel({
         </div>
       </section>
 
+      {shareError && (
+        <Banner kind="warn" icon="alert">
+          {shareError}
+        </Banner>
+      )}
+      {passport && (
+        <Card
+          title={t('share.title')}
+          icon="check"
+          actions={
+            <a className="text-sm font-medium text-[var(--accent)] hover:underline underline-offset-4" href="/account?tab=passports" target="_blank" rel="noreferrer">
+              {t('share.manage')}
+            </a>
+          }
+        >
+          <p className="text-sm text-[var(--text-2)] mb-4">{t('share.body')}</p>
+          <PassportLink url={passport.url} filename={`passport-qr-${passport.slug.slice(0, 6)}.png`} />
+        </Card>
+      )}
+
       {session.tier === 'visitor' && session.accounts.enabled && (
         <Card title={t('tier.visitor.title')} icon="info">
           <p className="text-sm text-[var(--text-2)] mb-3">{t('tier.visitor.body')}</p>
@@ -193,7 +270,7 @@ export function ResultsPanel({
       {saved === 'saved' && <p className="text-xs text-[var(--text-3)] px-1">{t('results.saved')}</p>}
       {error && (
         <Banner kind="bad" icon="alert">
-          {t('results.downloadFailed', { message: error })}
+          {error}
         </Banner>
       )}
       {report.battery.charging === 'charging' && (

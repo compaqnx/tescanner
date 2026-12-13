@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ApiError } from '../api';
 import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
 import {
   changePassword,
@@ -23,6 +24,7 @@ import {
   type SessionInfo,
 } from '../api';
 import { usePreferences } from '../app/preferences';
+import { PassportLink } from '../components/PassportLink';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
@@ -44,7 +46,10 @@ export function AccountPage({
   const params = new URLSearchParams(window.location.search);
   const resetToken = params.get('reset');
   const [mode, setMode] = useState<SignInMode>(resetToken ? 'reset' : 'signIn');
-  const [tab, setTab] = useState<Tab>('cars');
+  const [tab, setTab] = useState<Tab>(() => {
+    const wanted = params.get('tab');
+    return wanted === 'passports' || wanted === 'settings' ? wanted : 'cars';
+  });
   const [cars, setCars] = useState<CarRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [passports, setPassports] = useState<Passport[]>([]);
@@ -210,10 +215,28 @@ export function AccountPage({
         <CarsTab
           cars={cars}
           reports={reports}
+          passports={passports}
+          onManage={() => setTab('passports')}
           onShare={async (input) => {
-            await createPassport(input);
+            setError(null);
+            try {
+              await createPassport(input);
+            } catch (problem) {
+              const code = problem instanceof ApiError ? problem.code : String((problem as Error)?.message ?? problem);
+              setError(
+                code === 'scan not found'
+                  ? t('passport.error.notFound')
+                  : code === 'no scan of that car'
+                    ? t('passport.error.noScan')
+                    : t('share.failed', { message: code }),
+              );
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return false;
+            }
             await reload();
             setTab('passports');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return true;
           }}
           onDelete={async (id) => {
             await deleteMyReport(id);
@@ -273,15 +296,23 @@ function SohSparkline({ values }: { values: number[] }) {
   );
 }
 
+/** The live link that shares this car, if any. */
+const liveLinkFor = (car: CarRow, passports: Passport[]): Passport | undefined =>
+  passports.find((p) => p.live && (car.vin ? p.vin === car.vin : p.vin === null && p.reportId === car.latestReportId));
+
 function CarsTab({
   cars,
   reports,
+  passports,
+  onManage,
   onShare,
   onDelete,
 }: {
   cars: CarRow[];
   reports: ReportRow[];
-  onShare(input: { vin?: string | null; reportId?: string | null; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<void>;
+  passports: Passport[];
+  onManage(): void;
+  onShare(input: { reportId: string; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<boolean>;
   onDelete(id: string): Promise<void>;
 }) {
   const { t, locale } = usePreferences();
@@ -329,10 +360,17 @@ function CarsTab({
                   {car.soh !== null && (
                     <span className="text-lg font-bold mono text-[var(--accent)]">{formatNumber(locale, car.soh, 1)}%</span>
                   )}
-                  <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs" onClick={() => setSharing(car)}>
-                    <Icon name="copy" size={14} />
-                    {t('passport.create')}
-                  </button>
+                  {liveLinkFor(car, passports) ? (
+                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)]" onClick={onManage}>
+                      <Icon name="check" size={14} />
+                      {t('passport.manage')}
+                    </button>
+                  ) : (
+                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs" onClick={() => setSharing(car)}>
+                      <Icon name="external" size={14} />
+                      {t('passport.create')}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -345,8 +383,7 @@ function CarsTab({
           car={sharing}
           onCancel={() => setSharing(null)}
           onShare={async (input) => {
-            await onShare(input);
-            setSharing(null);
+            if (await onShare(input)) setSharing(null);
           }}
         />
       )}
@@ -397,12 +434,12 @@ function ShareForm({
   onCancel,
 }: {
   car: CarRow;
-  onShare(input: { vin?: string | null; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<void>;
+  onShare(input: { reportId: string; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<void>;
   onCancel(): void;
 }) {
   const { t } = usePreferences();
   const [label, setLabel] = useState(carName(car, ''));
-  const [showVin, setShowVin] = useState(true);
+  const [showVin, setShowVin] = useState(Boolean(car.vin));
   const [showCells, setShowCells] = useState(true);
   const [days, setDays] = useState<string>('');
   const [busy, setBusy] = useState(false);
@@ -410,7 +447,8 @@ function ShareForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    await onShare({ vin: car.vin, label: label.trim() || null, showVin, showCells, expiresInDays: days ? Number(days) : null }).finally(() => setBusy(false));
+    // The newest scan names the car: the service shares the VIN's whole history, or this scan when there is no VIN.
+    await onShare({ reportId: car.latestReportId, label: label.trim() || null, showVin, showCells, expiresInDays: days ? Number(days) : null }).finally(() => setBusy(false));
   };
 
   return (
@@ -424,13 +462,15 @@ function ShareForm({
           <p className="text-xs text-[var(--text-3)]">{t('passport.labelHint')}</p>
         </div>
 
-        <label className="flex items-start gap-3 text-sm text-[var(--text)] cursor-pointer">
-          <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={showVin} onChange={(e) => setShowVin(e.target.checked)} />
-          <span>
-            {t('passport.showVin')}
-            <span className="text-[var(--text-3)]"> — {t('passport.showVinHint')}</span>
-          </span>
-        </label>
+        {car.vin && (
+          <label className="flex items-start gap-3 text-sm text-[var(--text)] cursor-pointer">
+            <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={showVin} onChange={(e) => setShowVin(e.target.checked)} />
+            <span>
+              {t('passport.showVin')}
+              <span className="text-[var(--text-3)]"> — {t('passport.showVinHint')}</span>
+            </span>
+          </label>
+        )}
 
         <label className="flex items-start gap-3 text-sm text-[var(--text)] cursor-pointer">
           <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={showCells} onChange={(e) => setShowCells(e.target.checked)} />
@@ -475,7 +515,6 @@ function PassportsTab({
   onDelete(id: number): Promise<void>;
 }) {
   const { t, locale } = usePreferences();
-  const [copied, setCopied] = useState<number | null>(null);
 
   if (passports.length === 0) {
     return (
@@ -511,42 +550,24 @@ function PassportsTab({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <input
-                  className="input-control mono flex-1 min-w-[220px]"
-                  readOnly
-                  value={passport.url}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="btn-base btn-secondary"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(passport.url).then(() => {
-                      setCopied(passport.id);
-                      window.setTimeout(() => setCopied(null), 2000);
-                    });
-                  }}
-                >
-                  <Icon name={copied === passport.id ? 'check' : 'copy'} size={15} />
-                  {copied === passport.id ? t('passport.copied') : t('passport.copy')}
-                </button>
-                <a className="btn-base btn-secondary" href={passport.url} target="_blank" rel="noreferrer">
-                  <Icon name="external" size={15} />
-                  {t('passport.open')}
-                </a>
-              </div>
+              {passport.live ? (
+                <PassportLink url={passport.url} filename={`passport-qr-${passport.slug.slice(0, 6)}.png`} />
+              ) : (
+                <input className="input-control mono w-full opacity-60" readOnly value={passport.url} />
+              )}
 
               <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
-                <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[var(--accent)]"
-                    checked={passport.showVin}
-                    onChange={(e) => void onChange(passport.id, { showVin: e.target.checked })}
-                  />
-                  <span>{t('passport.showVin')}</span>
-                </label>
+                {passport.vin && (
+                  <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={passport.showVin}
+                      onChange={(e) => void onChange(passport.id, { showVin: e.target.checked })}
+                    />
+                    <span>{t('passport.showVin')}</span>
+                  </label>
+                )}
                 <label className="flex items-center gap-2.5 text-sm text-[var(--text)] cursor-pointer">
                   <input
                     type="checkbox"

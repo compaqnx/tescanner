@@ -50,6 +50,8 @@ export interface CarRow {
   scans: number;
   lastAt: number;
   soh: number | null;
+  /** The newest scan of this car: what is shared when the car has no VIN. */
+  latestReportId: string;
 }
 
 export interface Passport {
@@ -222,8 +224,17 @@ export const myReportPdfUrl = (id: string) => `/api/account/reports/${encodeURIC
 
 export const myPassports = () => call<{ items: Passport[] }>('GET', '/api/account/passports');
 
-export const createPassport = (input: { vin?: string | null; reportId?: string | null; label?: string | null; showVin?: boolean; showCells?: boolean; expiresInDays?: number | null }) =>
-  call<Passport>('POST', '/api/account/passports', input);
+export const createPassport = (input: {
+  vin?: string | null;
+  reportId?: string | null;
+  label?: string | null;
+  showVin?: boolean;
+  showCells?: boolean;
+  expiresInDays?: number | null;
+  /** Return the live link that already shares this car or scan, if any. */
+  reuse?: boolean;
+  scope?: 'car' | 'scan';
+}) => call<Passport & { reused: boolean }>('POST', '/api/account/passports', input);
 
 export const updatePassport = (id: number, patch: { label?: string | null; showVin?: boolean; showCells?: boolean; expiresInDays?: number | null; revoked?: boolean }) =>
   call<Passport>('PATCH', `/api/account/passports/${id}`, patch);

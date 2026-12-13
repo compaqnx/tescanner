@@ -41,6 +41,8 @@ export interface Context {
   /** Counts the visitor behind this request (no cookie, no stored IP). */
   countVisit(request: FastifyRequest, kind: VisitorKind, action?: { scan?: boolean; report?: boolean }): void;
   log(request: FastifyRequest | null, event: EventInput): void;
+  /** An absolute link to a page of this service: PUBLIC_URL, else the address the request came to. */
+  publicLink(request: FastifyRequest | null, path: string): string;
 }
 
 export function createContext(config: Config, store: Store): Context {
@@ -127,6 +129,11 @@ export function createContext(config: Config, store: Store): Context {
       } catch (error) {
         request.log.error({ err: error }, 'visit count failed');
       }
+    },
+
+    publicLink(request, path) {
+      const base = config.publicUrl || (request ? `${request.protocol}://${request.host}` : '');
+      return `${base}${path}`;
     },
 
     log(request, event) {

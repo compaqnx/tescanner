@@ -184,24 +184,36 @@ export class ReportLog {
   forPassport(userId: number, target: { vin: string | null; reportId: string | null }): ReportRecord[] {
     if (target.vin) {
       return this.db
-        .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? ORDER BY COALESCE(scanned_at, ts) DESC LIMIT 50`)
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? AND transport != 'simulator' ORDER BY COALESCE(scanned_at, ts) DESC LIMIT 50`)
         .all(userId, target.vin)
         .map(fromRow);
     }
     if (!target.reportId) return [];
     return this.db
-      .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND id = ?`)
+      .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND id = ? AND transport != 'simulator'`)
       .all(userId, target.reportId)
       .map(fromRow);
   }
 
   /** The cars of one account: VIN (or make/model) with how many scans each has. */
-  carsOf(userId: number): Array<{ vin: string | null; make: string | null; model: string | null; year: number | null; scans: number; lastAt: number; soh: number | null }> {
+  carsOf(userId: number): Array<{
+    vin: string | null;
+    make: string | null;
+    model: string | null;
+    year: number | null;
+    scans: number;
+    lastAt: number;
+    soh: number | null;
+    latestReportId: string;
+  }> {
+    // A car without a VIN is told apart by make, model and year.
+    const same = `x.transport != 'simulator' AND x.user_id = r.user_id AND x.vin IS r.vin AND (r.vin IS NOT NULL OR (x.make IS r.make AND x.model IS r.model AND x.year IS r.year))`;
     return this.db
       .prepare(
         `SELECT vin, make, model, year, COUNT(*) AS scans, MAX(COALESCE(scanned_at, ts)) AS last_at,
-                (SELECT soh FROM reports x WHERE x.user_id = r.user_id AND x.vin IS r.vin ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS soh
-         FROM reports r WHERE user_id = ? GROUP BY vin, make, model, year ORDER BY last_at DESC`,
+                (SELECT soh FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS soh,
+                (SELECT id FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS latest_id
+         FROM reports r WHERE user_id = ? AND transport != 'simulator' GROUP BY vin, make, model, year ORDER BY last_at DESC`,
       )
       .all(userId)
       .map((row) => ({
@@ -212,6 +224,7 @@ export class ReportLog {
         scans: Number(row.scans),
         lastAt: Number(row.last_at),
         soh: row.soh === null ? null : Number(row.soh),
+        latestReportId: String(row.latest_id),
       }));
   }
 
