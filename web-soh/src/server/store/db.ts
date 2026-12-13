@@ -60,6 +60,83 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX reports_ts ON reports (ts);
   `,
+  `
+  -- Personal accounts (car owners) next to the access codes (workshops).
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    password_hash TEXT,
+    name TEXT,
+    locale TEXT,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER,
+    -- Raised to end every session of this user (password change, "sign out everywhere").
+    token_epoch INTEGER NOT NULL DEFAULT 1,
+    blocked_at INTEGER
+  );
+
+  -- One row per external sign-in (Google, Apple) linked to an account.
+  CREATE TABLE user_identities (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    email TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE (provider, subject)
+  );
+  CREATE INDEX user_identities_user ON user_identities (user_id);
+
+  -- Single-use links: e-mail verification and password reset (only the hash is kept).
+  CREATE TABLE user_tokens (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX user_tokens_user ON user_tokens (user_id, kind);
+
+  -- A public link to one car's battery history.
+  CREATE TABLE passports (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    slug TEXT NOT NULL UNIQUE,
+    label TEXT,
+    -- Either every report of one car (vin), or one single report.
+    vin TEXT,
+    report_id TEXT REFERENCES reports (id) ON DELETE CASCADE,
+    show_vin INTEGER NOT NULL DEFAULT 1,
+    show_cells INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    revoked_at INTEGER,
+    views INTEGER NOT NULL DEFAULT 0,
+    last_viewed_at INTEGER
+  );
+  CREATE INDEX passports_user ON passports (user_id);
+
+  -- Daily visitor counts. No IP or user agent is stored: the key is a hash
+  -- that cannot be traced back and changes every day.
+  CREATE TABLE visits (
+    day TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    first_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    scans INTEGER NOT NULL DEFAULT 0,
+    reports INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, visitor)
+  );
+  CREATE INDEX visits_day ON visits (day);
+
+  ALTER TABLE reports ADD COLUMN user_id INTEGER REFERENCES users (id) ON DELETE SET NULL;
+  CREATE INDEX reports_user ON reports (user_id, ts);
+  CREATE INDEX reports_vin ON reports (vin);
+  `,
 ];
 
 /** Opens (and migrates) the database. dataDir ':memory:' gives a throwaway one (tests). */
@@ -70,7 +147,9 @@ export function openDatabase(dataDir: string): Db {
     file = path.join(dataDir, 'soh.db');
   }
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA synchronous = NORMAL;');
+  // Foreign keys are enforced so that deleting an account takes its identities,
+  // tokens and passports with it (PRAGMA must be set outside a transaction).
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');

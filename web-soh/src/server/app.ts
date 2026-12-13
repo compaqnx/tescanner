@@ -3,6 +3,8 @@
  *
  *   GET  /api/health      liveness
  *   /api/session, /api/report, /api/events    client API     (routes/client.ts)
+ *   /api/account/*, /api/auth/*               accounts       (routes/account.ts)
+ *   /p/<slug>                                 public battery passport
  *   /api/admin/*                              admin API      (admin/routes.ts)
  *   /admin                                    admin web app  (dist/client/admin.html)
  *   *                                         scanner web app (dist/client/index.html)
@@ -21,7 +23,9 @@ import { adminAccount } from './admin/account.js';
 import { registerAdminRoutes } from './admin/routes.js';
 import type { Config } from './config.js';
 import { createContext } from './context.js';
+import { registerAccountRoutes } from './routes/account.js';
 import { registerClientRoutes } from './routes/client.js';
+import { registerPassportRoutes } from './routes/passport.js';
 import { Store } from './store/index.js';
 
 const PERMISSIONS_POLICY =
@@ -92,6 +96,9 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
   // Sec-Fetch-Site on every request; fall back to comparing Origin with Host.
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api/') || request.method === 'GET' || request.method === 'HEAD') return;
+    // Google and Apple send the browser back with a cross-site POST; those
+    // callbacks carry their own one-time state and nonce instead.
+    if (request.url.startsWith('/api/auth/')) return;
     const site = request.headers['sec-fetch-site'];
     if (site !== undefined) {
       if (site !== 'same-origin' && site !== 'none') return reply.code(403).send({ error: 'cross-site request' });
@@ -111,6 +118,8 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
 
   app.get('/api/health', async () => ({ ok: true }));
   registerClientRoutes(app, ctx);
+  registerAccountRoutes(app, ctx);
+  registerPassportRoutes(app, ctx);
   await registerAdminRoutes(app, ctx);
 
   // The built web apps.

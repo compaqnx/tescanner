@@ -120,7 +120,7 @@ describe('Tesla S/X PDF', () => {
     const { buildApp } = await import('../src/server/app');
     const { loadConfig } = await import('../src/server/config');
     const { mkdirSync, writeFileSync } = await import('node:fs');
-    const app = await buildApp(loadConfig({ NODE_ENV: 'test' }), { logger: false });
+    const app = await buildApp(loadConfig({ NODE_ENV: 'test', ACCOUNTS: 'false' }), { logger: false });
     const values = sxScan();
     values.set('SX_packCurrent', -16);
     const scanned = emptyReport('en', 'tesla-sx', 'ble');

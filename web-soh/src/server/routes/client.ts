@@ -4,8 +4,11 @@
  *   GET    /api/session   { authRequired, authenticated, company, maintenance }
  *   POST   /api/session   { code } → session cookie
  *   DELETE /api/session   sign out
- *   POST   /api/scans     ScanReport JSON → { id } saved in the history, no PDF (signed in)
- *   POST   /api/report    ScanReport JSON → PDF, history row updated     (signed in)
+ *   POST   /api/scans     ScanReport JSON → { id } saved in the history (account / code)
+ *   POST   /api/report    ScanReport JSON → PDF, history row updated     (account / code)
+ *
+ * A visitor who is not signed in may scan and see the result, but the service
+ * keeps nothing and sends no PDF: see shared/tiers.ts.
  *   POST   /api/events    scan / connection outcome          (signed in; feeds the admin log)
  */
 import { randomUUID } from 'node:crypto';
@@ -13,6 +16,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { assess } from '../../shared/health.js';
 import { ScanReportSchema, TransportKindSchema, type ScanReport } from '../../shared/report.js';
+import { entitlements } from '../../shared/tiers.js';
+import { enabledProviders } from '../oauth.js';
+import { canSendMail } from '../email.js';
+import { USER_PASSWORD_MIN_LENGTH } from '../auth.js';
 import { SESSION_COOKIE } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
@@ -40,21 +47,45 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
     const settings = store.settings.get();
     return settings.maintenance ? settings.maintenanceMessage || 'maintenance' : null;
   };
+  /** Visitors are allowed in open mode; a code or an account always is. */
   const requireClient = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!ctx.clientSession(request)) return reply.code(401).send({ error: 'authentication required' });
+    const caller = ctx.caller(request);
+    if (caller.tier === 'visitor' && store.settings.get().requireCode) {
+      return reply.code(401).send({ error: 'authentication required' });
+    }
   };
   const codeFields = (request: FastifyRequest) => {
-    const code = ctx.clientSession(request)?.code ?? null;
-    return { codeId: code?.id ?? null, codeLabel: code?.label ?? null };
+    const caller = ctx.caller(request);
+    return { codeId: caller.code?.id ?? null, codeLabel: caller.code?.label ?? null, userId: caller.user?.id ?? null };
+  };
+  /** The event log takes no account id. */
+  const logFields = (request: FastifyRequest) => {
+    const { codeId, codeLabel } = codeFields(request);
+    return { codeId, codeLabel };
   };
 
   app.get('/api/session', async (request) => {
     const settings = store.settings.get();
+    const caller = ctx.caller(request);
+    // The scanner's first call: also counts the visit (no cookie, no stored IP).
+    ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier);
     return {
       authRequired: settings.requireCode,
-      authenticated: ctx.clientSession(request) !== null,
+      authenticated: caller.tier !== 'visitor',
       company: settings.companyName || null,
       maintenance: maintenanceMessage(),
+      tier: caller.tier,
+      entitlements: entitlements(caller.tier),
+      accounts: {
+        enabled: ctx.config.accountsEnabled,
+        providers: enabledProviders(ctx.config),
+        canSendMail: canSendMail(ctx.config) && Boolean(ctx.config.publicUrl),
+        passwordMinLength: USER_PASSWORD_MIN_LENGTH,
+      },
+      user: caller.user
+        ? { id: caller.user.id, email: caller.user.email, emailVerified: caller.user.emailVerified, name: caller.user.name, providers: caller.user.providers, hasPassword: caller.user.hasPassword }
+        : null,
+      code: caller.code ? { label: caller.code.label } : null,
     };
   });
 
@@ -99,7 +130,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         type: event.type,
         message: `${event.message ? `${defaults[event.type]}: ${event.message}` : defaults[event.type]}${what}`,
         data: event.data ?? null,
-        ...codeFields(request),
+        ...logFields(request),
       });
       return reply.code(204).send();
     },
@@ -127,9 +158,21 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       const report = parseReport(request, reply);
       if (!report) return reply;
       const settings = store.settings.get();
+      const caller = ctx.caller(request);
       const fields = codeFields(request);
       const id = report.meta.scanId ?? randomUUID();
       const { verdict, sohPct } = assess(report);
+      ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier, { scan: true });
+      if (!entitlements(caller.tier).store) {
+        // A visitor's scan is never written down: only the anonymous count above.
+        ctx.log(request, {
+          level: 'info',
+          type: 'scan.visitor',
+          message: `Visitor scan: ${describe(report, sohPct, verdict)}`,
+          data: { profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
+        });
+        return { id, storage: 'off' as const, stored: false, tier: caller.tier };
+      }
       if (!store.reports.add({ id, report, verdict, ...fields }, settings.reportStorage)) {
         return reply.code(409).send({ error: 'scan id in use' });
       }
@@ -138,9 +181,9 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         type: 'scan.saved',
         message: `Scan saved: ${describe(report, sohPct, verdict)}`,
         data: { reportId: id, profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
-        ...fields,
+        ...logFields(request),
       });
-      return { id, storage: settings.reportStorage };
+      return { id, storage: caller.user ? ('full' as const) : settings.reportStorage, stored: true, tier: caller.tier };
     },
   );
 
@@ -151,6 +194,10 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
       const report = parseReport(request, reply);
       if (!report) return reply;
+      const caller = ctx.caller(request);
+      if (!entitlements(caller.tier).pdf) {
+        return reply.code(403).send({ error: 'account required', tier: caller.tier });
+      }
       const settings = store.settings.get();
       const fields = codeFields(request);
       let rendered;
@@ -158,18 +205,19 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         rendered = await renderReportPdf(report, { id: report.meta.scanId, companyName: settings.companyName || undefined });
       } catch (error) {
         request.log.error({ err: error }, 'report rendering failed');
-        ctx.log(request, { level: 'error', type: 'report.failed', message: `PDF rendering failed: ${(error as Error).message}`, ...fields });
+        ctx.log(request, { level: 'error', type: 'report.failed', message: `PDF rendering failed: ${(error as Error).message}`, ...logFields(request) });
         return reply.code(500).send({ error: 'report rendering failed' });
       }
       const { verdict, sohPct } = assess(report);
-      // A scan id owned by another access code: the PDF is still delivered, not stored.
+      // A scan id owned by another account or code: the PDF is still delivered, not stored.
       store.reports.add({ id: rendered.id, report, verdict, ...fields }, settings.reportStorage);
+      ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier, { report: true });
       ctx.log(request, {
         level: 'info',
         type: 'report.created',
         message: `Report ${describe(report, sohPct, verdict)}`,
         data: { reportId: rendered.id, profile: report.meta.profileId, transport: report.meta.adapter.transport, verdict },
-        ...fields,
+        ...logFields(request),
       });
       const vinPart = report.vehicle.vin ? report.vehicle.vin.slice(-6) : report.meta.profileId;
       const date = report.meta.createdAt.slice(0, 10);

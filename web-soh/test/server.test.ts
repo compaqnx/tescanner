@@ -15,7 +15,7 @@ async function demoReport(car = simulatedKona(), locale: 'en' | 'ro' = 'en') {
 
 describe('report service', () => {
   it('renders a PDF in open mode, in English and Romanian', async () => {
-    const app = await buildApp(loadConfig({ NODE_ENV: 'test' }), { logger: false });
+    const app = await buildApp(loadConfig({ NODE_ENV: 'test', ACCOUNTS: 'false' }), { logger: false });
     mkdirSync('test/output', { recursive: true });
     for (const [car, locale] of [[simulatedKona(), 'en'], [simulatedLeaf(), 'ro']] as const) {
       const report = await demoReport(car, locale);

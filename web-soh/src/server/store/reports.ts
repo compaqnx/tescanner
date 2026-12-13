@@ -7,6 +7,8 @@ import type { ReportStorage } from './settings.js';
 export interface ReportRecord {
   id: string;
   ts: number;
+  /** The account this scan belongs to, if it was made while signed in. */
+  userId: number | null;
   codeId: number | null;
   codeLabel: string | null;
   make: string | null;
@@ -26,6 +28,7 @@ export interface ReportRecord {
 export interface ReportQuery {
   q?: string;
   verdict?: string;
+  userId?: number;
   limit?: number;
   offset?: number;
 }
@@ -34,6 +37,7 @@ function fromRow(row: Record<string, unknown>): ReportRecord {
   return {
     id: String(row.id),
     ts: Number(row.ts),
+    userId: row.user_id === null || row.user_id === undefined ? null : Number(row.user_id),
     codeId: row.code_id === null ? null : Number(row.code_id),
     codeLabel: (row.code_label as string | null) ?? null,
     make: (row.make as string | null) ?? null,
@@ -49,7 +53,7 @@ function fromRow(row: Record<string, unknown>): ReportRecord {
   };
 }
 
-const COLUMNS = 'id, ts, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json IS NOT NULL AS stored';
+const COLUMNS = 'id, ts, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json IS NOT NULL AS stored';
 
 /** SOH shown in the history: the car's own value, else the capacity-based estimate. */
 function historySoh(report: ScanReport): number | null {
@@ -83,25 +87,31 @@ export class ReportLog {
    * belongs to another access code.
    */
   add(
-    entry: { id: string; report: ScanReport; verdict: Verdict; codeId: number | null; codeLabel: string | null },
+    entry: { id: string; report: ScanReport; verdict: Verdict; codeId: number | null; codeLabel: string | null; userId?: number | null },
     storage: ReportStorage,
     now = Date.now(),
   ): boolean {
-    if (storage === 'off') return true;
+    // A scan made while signed in belongs to that person: it is always kept in
+    // full, so their history and passport work, whatever the service keeps of
+    // anonymous scans. They can delete it themselves at any time.
+    const owned = entry.userId != null;
+    if (storage === 'off' && !owned) return true;
+    const effective: ReportStorage = owned ? 'full' : storage;
     const { report } = entry;
-    const vin = report.vehicle.vin ? (storage === 'full' ? report.vehicle.vin : `…${report.vehicle.vin.slice(-6)}`) : null;
+    const vin = report.vehicle.vin ? (effective === 'full' ? report.vehicle.vin : `…${report.vehicle.vin.slice(-6)}`) : null;
     const result = this.db
       .prepare(
-        `INSERT INTO reports (id, ts, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO reports (id, ts, user_id, code_id, code_label, make, model, year, vin, soh, verdict, profile, transport, locale, report_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
-           make = excluded.make, model = excluded.model, year = excluded.year, vin = excluded.vin, soh = excluded.soh,
-           verdict = excluded.verdict, locale = excluded.locale, report_json = excluded.report_json
-         WHERE reports.code_id IS excluded.code_id`,
+           user_id = excluded.user_id, make = excluded.make, model = excluded.model, year = excluded.year, vin = excluded.vin,
+           soh = excluded.soh, verdict = excluded.verdict, locale = excluded.locale, report_json = excluded.report_json
+         WHERE reports.code_id IS excluded.code_id AND reports.user_id IS excluded.user_id`,
       )
       .run(
         entry.id,
         now,
+        entry.userId ?? null,
         entry.codeId,
         entry.codeLabel,
         report.vehicle.make ?? null,
@@ -113,7 +123,7 @@ export class ReportLog {
         report.meta.profileId,
         report.meta.adapter.transport,
         report.meta.locale,
-        storage === 'full' ? JSON.stringify(report) : null,
+        effective === 'full' ? JSON.stringify(report) : null,
       );
     return Number(result.changes) > 0;
   }
@@ -130,6 +140,10 @@ export class ReportLog {
       where.push('verdict = ?');
       params.push(query.verdict);
     }
+    if (query.userId !== undefined) {
+      where.push('user_id = ?');
+      params.push(query.userId);
+    }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const limit = Math.min(Math.max(query.limit ?? 50, 1), 1000);
     const offset = Math.max(query.offset ?? 0, 0);
@@ -139,6 +153,52 @@ export class ReportLog {
       .all(...params)
       .map(fromRow);
     return { items, total };
+  }
+
+  /** One row, whoever it belongs to. */
+  get(id: string): ReportRecord | null {
+    const row = this.db.prepare(`SELECT ${COLUMNS} FROM reports WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    return row ? fromRow(row) : null;
+  }
+
+  /** The scans a passport shows: one car of one account, newest first. */
+  forPassport(userId: number, target: { vin: string | null; reportId: string | null }): ReportRecord[] {
+    if (target.vin) {
+      return this.db
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND vin = ? ORDER BY ts DESC LIMIT 50`)
+        .all(userId, target.vin)
+        .map(fromRow);
+    }
+    if (!target.reportId) return [];
+    return this.db
+      .prepare(`SELECT ${COLUMNS} FROM reports WHERE user_id = ? AND id = ?`)
+      .all(userId, target.reportId)
+      .map(fromRow);
+  }
+
+  /** The cars of one account: VIN (or make/model) with how many scans each has. */
+  carsOf(userId: number): Array<{ vin: string | null; make: string | null; model: string | null; year: number | null; scans: number; lastAt: number; soh: number | null }> {
+    return this.db
+      .prepare(
+        `SELECT vin, make, model, year, COUNT(*) AS scans, MAX(ts) AS last_at,
+                (SELECT soh FROM reports x WHERE x.user_id = r.user_id AND x.vin IS r.vin ORDER BY x.ts DESC LIMIT 1) AS soh
+         FROM reports r WHERE user_id = ? GROUP BY vin, make, model, year ORDER BY last_at DESC`,
+      )
+      .all(userId)
+      .map((row) => ({
+        vin: (row.vin as string | null) ?? null,
+        make: (row.make as string | null) ?? null,
+        model: (row.model as string | null) ?? null,
+        year: row.year === null ? null : Number(row.year),
+        scans: Number(row.scans),
+        lastAt: Number(row.last_at),
+        soh: row.soh === null ? null : Number(row.soh),
+      }));
+  }
+
+  /** Deletes a scan of this account (and nothing else). */
+  deleteOwned(userId: number, id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM reports WHERE id = ? AND user_id = ?').run(id, userId).changes) > 0;
   }
 
   /** The stored full report, re-validated (null when only a summary was kept). */
@@ -153,16 +213,17 @@ export class ReportLog {
     return Number(this.db.prepare('DELETE FROM reports WHERE id = ?').run(id).changes) > 0;
   }
 
+  /** Retention applies to anonymous and workshop scans; accounts keep their own. */
   purge(olderThan: number): number {
-    return Number(this.db.prepare('DELETE FROM reports WHERE ts < ?').run(olderThan).changes);
+    return Number(this.db.prepare('DELETE FROM reports WHERE ts < ? AND user_id IS NULL').run(olderThan).changes);
   }
 
   /** When storage is lowered to "summary" or "off": drop stored full reports and full VINs. */
   reduceTo(storage: ReportStorage): void {
     if (storage === 'full') return;
     // Existing history stays until the retention period ends, without full VINs or stored reports.
-    this.db.exec("UPDATE reports SET report_json = NULL, vin = '…' || substr(vin, -6) WHERE vin IS NOT NULL AND vin NOT LIKE '…%'");
-    this.db.exec('UPDATE reports SET report_json = NULL');
+    this.db.exec("UPDATE reports SET report_json = NULL, vin = '…' || substr(vin, -6) WHERE user_id IS NULL AND vin IS NOT NULL AND vin NOT LIKE '…%'");
+    this.db.exec('UPDATE reports SET report_json = NULL WHERE user_id IS NULL');
   }
 }
 

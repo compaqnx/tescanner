@@ -193,7 +193,7 @@ describe('scan history', () => {
 
     const saved = await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: scan });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toEqual({ id: scan.meta.scanId, storage: 'full' });
+    expect(saved.json()).toEqual({ id: scan.meta.scanId, storage: 'full', stored: true, tier: 'code' });
 
     const completed = applyOperatorInput(scan, { vin: '5YJSA1E26HF000000' });
     expect((await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: completed })).statusCode).toBe(200);

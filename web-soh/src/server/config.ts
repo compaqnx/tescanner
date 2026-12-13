@@ -36,6 +36,29 @@ const EnvSchema = z.object({
   REPORT_RATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
   /** Initial company name (printed in the PDF header and the app header). */
   COMPANY_NAME: z.string().max(80).default(''),
+  /** Public address of this service, e.g. https://soh.example.com. Needed for
+   *  sign-in links in e-mails and for the Google / Apple redirect URL. */
+  PUBLIC_URL: z.string().default(''),
+  /** Personal accounts: sign-up and sign-in. Off leaves only access codes. */
+  ACCOUNTS: z.enum(['true', 'false']).default('true'),
+  USER_SESSION_DAYS: z.coerce.number().min(1).max(400).default(30),
+  /** Google sign-in (OAuth client of type "Web application"). */
+  GOOGLE_CLIENT_ID: z.string().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().default(''),
+  /** Sign in with Apple: service id, team id, key id and the .p8 key. */
+  APPLE_CLIENT_ID: z.string().default(''),
+  APPLE_TEAM_ID: z.string().default(''),
+  APPLE_KEY_ID: z.string().default(''),
+  APPLE_PRIVATE_KEY: z.string().default(''),
+  APPLE_PRIVATE_KEY_FILE: z.string().default(''),
+  /** Outgoing e-mail (verification and password reset). Empty = no e-mail. */
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
+  /** Plain SMTP without TLS: only for a local test server. */
+  SMTP_INSECURE: z.enum(['true', 'false']).default('false'),
+  MAIL_FROM: z.string().default(''),
 });
 
 export type Config = Omit<z.infer<typeof EnvSchema>, 'DATA_DIR'> & {
@@ -44,6 +67,11 @@ export type Config = Omit<z.infer<typeof EnvSchema>, 'DATA_DIR'> & {
   adminAllowIps: string[];
   tls?: { cert: Buffer; key: Buffer };
   secureCookies: boolean;
+  accountsEnabled: boolean;
+  publicUrl: string;
+  google: { clientId: string; clientSecret: string } | null;
+  apple: { clientId: string; teamId: string; keyId: string; privateKey: string } | null;
+  smtp: { host: string; port: number; user: string; password: string; insecure: boolean; from: string } | null;
   /** First values of the runtime settings. */
   defaults: Settings;
 };
@@ -75,6 +103,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? { cert: readFileSync(parsed.TLS_CERT_FILE), key: readFileSync(parsed.TLS_KEY_FILE) }
       : undefined;
 
+  const publicUrl = parsed.PUBLIC_URL.trim().replace(/\/+$/, '');
+  if (publicUrl && !/^https?:\/\/[^\s/]+$/.test(publicUrl)) {
+    throw new Error('PUBLIC_URL must be just the address, e.g. https://soh.example.com');
+  }
+  const google =
+    parsed.GOOGLE_CLIENT_ID && parsed.GOOGLE_CLIENT_SECRET
+      ? { clientId: parsed.GOOGLE_CLIENT_ID.trim(), clientSecret: parsed.GOOGLE_CLIENT_SECRET.trim() }
+      : null;
+  if (Boolean(parsed.GOOGLE_CLIENT_ID) !== Boolean(parsed.GOOGLE_CLIENT_SECRET)) {
+    throw new Error('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.');
+  }
+  const applePrivateKey = parsed.APPLE_PRIVATE_KEY_FILE
+    ? readFileSync(parsed.APPLE_PRIVATE_KEY_FILE, 'utf8')
+    : parsed.APPLE_PRIVATE_KEY.replace(/\\n/g, '\n');
+  const appleParts = [parsed.APPLE_CLIENT_ID, parsed.APPLE_TEAM_ID, parsed.APPLE_KEY_ID, applePrivateKey].map((part) => part.trim());
+  if (appleParts.some(Boolean) && !appleParts.every(Boolean)) {
+    throw new Error('Sign in with Apple needs APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY (or _FILE) together.');
+  }
+  const apple = appleParts.every(Boolean)
+    ? { clientId: appleParts[0]!, teamId: appleParts[1]!, keyId: appleParts[2]!, privateKey: appleParts[3]! }
+    : null;
+  if ((google || apple) && !publicUrl) {
+    throw new Error('PUBLIC_URL is required for Google / Apple sign-in (it builds the redirect URL).');
+  }
+  const smtp = parsed.SMTP_HOST
+    ? {
+        host: parsed.SMTP_HOST.trim(),
+        port: parsed.SMTP_PORT,
+        user: parsed.SMTP_USER,
+        password: parsed.SMTP_PASSWORD,
+        insecure: parsed.SMTP_INSECURE === 'true',
+        from: (parsed.MAIL_FROM || parsed.SMTP_USER).trim(),
+      }
+    : null;
+  if (smtp && !smtp.from) throw new Error('MAIL_FROM (or SMTP_USER) is required when SMTP_HOST is set.');
+
   return {
     ...parsed,
     DATA_DIR: parsed.DATA_DIR ?? (parsed.NODE_ENV === 'test' ? ':memory:' : 'data'),
@@ -85,6 +149,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tls,
     // Secure cookies whenever the browser reaches us over HTTPS (directly or via a proxy).
     secureCookies: Boolean(tls) || parsed.TRUST_PROXY === 'true' || production,
+    accountsEnabled: parsed.ACCOUNTS !== 'false',
+    publicUrl,
+    google,
+    apple,
+    smtp,
     defaults: {
       companyName: parsed.COMPANY_NAME.trim(),
       requireCode: production || accessCodes.length > 0,

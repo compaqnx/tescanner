@@ -2,16 +2,19 @@
  * Signed, stateless session tokens and admin password hashing.
  *
  * Token: base64url(JSON payload) "." base64url(HMAC-SHA256(scope + "." + payload))
- * The scope ("client" / "admin") is part of the signature, so a client token
- * can never be replayed as an admin token. Cookies are HttpOnly,
+ * The scope ("client" / "user" / "admin") is part of the signature, so a
+ * client token can never be replayed as a user or admin token. Cookies are HttpOnly,
  * SameSite=Strict and Secure over HTTPS.
  */
 import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 export const SESSION_COOKIE = 'soh_session';
 export const ADMIN_COOKIE = 'soh_admin';
+export const USER_COOKIE = 'soh_user';
+/** Short-lived cookie holding the state of a Google / Apple sign-in in progress. */
+export const OAUTH_COOKIE = 'soh_oauth';
 
-export type Scope = 'client' | 'admin';
+export type Scope = 'client' | 'user' | 'admin' | 'oauth';
 
 export interface TokenPayload {
   exp: number;
@@ -21,6 +24,15 @@ export interface TokenPayload {
   pv?: number;
   /** Client: sign-out-everyone epoch at issue time. */
   ep?: number;
+  /** User: account id and that account's token epoch. */
+  uid?: number;
+  ue?: number;
+  /** OAuth: provider, state, PKCE verifier, nonce and where to go afterwards. */
+  pr?: string;
+  st?: string;
+  cv?: string;
+  no?: string;
+  rt?: string;
 }
 
 function sign(secret: string, scope: Scope, data: string): string {
@@ -82,4 +94,7 @@ export function generatePassword(): string {
   return randomBytes(15).toString('base64url');
 }
 
+/** Admin password: one shared secret, so it is held to a higher length. */
 export const PASSWORD_MIN_LENGTH = 12;
+/** Personal accounts: long enough to resist guessing, short enough to be used. */
+export const USER_PASSWORD_MIN_LENGTH = 10;
