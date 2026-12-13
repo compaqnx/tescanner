@@ -13,6 +13,8 @@ export function CellChart({ cells }: { cells: number[] }) {
   const min = Math.min(...real);
   const max = Math.max(...real);
   const avg = real.reduce((a, b) => a + b, 0) / real.length;
+  // All cells equal: nothing to single out as lowest or highest.
+  const uniform = max - min < 0.0005;
   const pad = Math.max(0.01, (max - min) * 0.25);
   const lo = min - pad;
   const hi = max + pad;
@@ -95,8 +97,8 @@ export function CellChart({ cells }: { cells: number[] }) {
 
           {cells.map((v, i) => {
             if (v < 1.5) return null;
-            const isMin = v === min;
-            const isMax = v === max;
+            const isMin = !uniform && v === min;
+            const isMax = !uniform && v === max;
             const isActive = activeIndex === i;
             const fill = isActive
               ? 'var(--info)'
@@ -140,7 +142,7 @@ export function CellChart({ cells }: { cells: number[] }) {
           />
 
           {cells.map((_, i) =>
-            i % every === 0 || i === cells.length - 1 ? (
+            (i % every === 0 && cells.length - 1 - i >= every / 2) || i === cells.length - 1 ? (
               <text
                 key={`l${i}`}
                 x={left + i * barW + barW / 2}

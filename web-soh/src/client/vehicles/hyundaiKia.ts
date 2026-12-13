@@ -15,7 +15,7 @@
 import type { BatteryInfo, Counters } from '../../shared/report';
 import { ObdError, type EcuAddress } from '../obd/elm327';
 import { assignDefined, Bytes, scale } from './bytes';
-import { readDtcs, readStandardObd, readVin, decodeVin } from './obd2';
+import { readDtcs, readStandardObd, readVin, decodeVin, findVin } from './obd2';
 import type { ScanContext, VehicleDriver } from './types';
 
 export const BMS: EcuAddress = { tx: 0x7e4, rx: 0x7ec };
@@ -32,11 +32,17 @@ export function decode0101(payload: Uint8Array): Decoded0101 {
   const moduleTempsC = [19, 20, 21, 22].map((o) => b.s8(o)).filter((v): v is number => v !== undefined);
   const operatingSeconds = b.u32(49);
   const isolation = b.u16(60);
+  // The BMS reports both power limits as 0 when the car is not in READY
+  // (parked, charging or only the 12 V side awake): that is "not reported",
+  // not a battery that can deliver nothing.
+  const maxCharge = scale(b.u16(8), 0.01);
+  const maxDischarge = scale(b.u16(10), 0.01);
+  const limitsLive = Boolean(maxCharge || maxDischarge);
   return {
     battery: {
       socBmsPct: scale(b.u8(7), 0.5),
-      maxChargePowerKw: scale(b.u16(8), 0.01),
-      maxDischargePowerKw: scale(b.u16(10), 0.01),
+      maxChargePowerKw: limitsLive ? maxCharge : undefined,
+      maxDischargePowerKw: limitsLive ? maxDischarge : undefined,
       packCurrentA: scale(b.s16(13), 0.1),
       packVoltageV: scale(b.u16(15), 0.1),
       // Signed per Torque/EVNotiPi (OVMS reads unsigned; sub-zero packs prove signed).
@@ -80,26 +86,69 @@ export interface Decoded0105 {
   extraCells: number[];
 }
 
-/** PID 0x0105: SOH, deterioration, displayed SOC. */
+/**
+ * PID 0x0105: SOH, deterioration, displayed SOC.
+ *
+ * Bytes 28-29 are the pack's State of Health. Byte 30 is only the NUMBER of
+ * the most deteriorated cell: no source (JejuSoul Torque CSV, OVMS
+ * kn_can_poll.cpp, EVNotiPi kona_ev.py) has a "maximum deterioration %" field.
+ * Bytes 31-32 are a separate "minimum deterioration %" whose meaning is not
+ * documented, so it is shown as the BMS reports it and never combined with
+ * the SOH into a spread (doing so turned 96.2 % and 2.0 % into a 94 % "bad"
+ * spread on a healthy Kona).
+ */
 export function decode0105(payload: Uint8Array): Decoded0105 {
   const b = new Bytes(payload);
-  // Bytes 28-29: "State of Health" on Kona/Ioniq, "Maximum Deterioration" on
-  // Soul EV: the best cell's figure; bytes 31-32 are the worst cell's.
   const raw = scale(b.u16(28), 0.1);
   const soh = raw !== undefined && raw >= 50 && raw <= 110 ? raw : undefined;
+  const minDeterioration = scale(b.u16(31), 0.1);
+  const cellNo = (value: number | undefined) => (value !== undefined && value >= 1 && value <= 192 ? value : undefined);
   return {
     battery: {
       sohPct: soh,
       sohSource: soh !== undefined ? 'bms' : undefined,
-      deteriorationMaxPct: soh,
-      deteriorationMaxCellNo: b.u8(30) || undefined,
-      deteriorationMinPct: scale(b.u16(31), 0.1),
-      deteriorationMinCellNo: b.u8(33) || undefined,
+      deteriorationMaxCellNo: cellNo(b.u8(30)),
+      deteriorationMinPct: minDeterioration !== undefined && minDeterioration <= 100 ? minDeterioration : undefined,
+      deteriorationMinCellNo: cellNo(b.u8(33)),
       socDisplayPct: scale(b.u8(34), 0.5),
     },
     extraCells: [b.u8(37), b.u8(38)].filter((v): v is number => v !== undefined && v > 0).map((v) => v / 50),
   };
 }
+
+/** Instrument cluster: odometer (UDS 22 B002). */
+export const CLUSTER: EcuAddress = { tx: 0x7c6, rx: 0x7ce };
+/** Vehicle control unit: VIN (KWP 1A 80, as OVMS vehicle_kianiroev reads it). */
+export const VMCU: EcuAddress = { tx: 0x7e2, rx: 0x7ea };
+
+/** Odometer candidates: offsets 9-11 (EVNotiPi kona_ev.py, OVMS Niro) and 12-14 (OVMS Kona branch). */
+const ODOMETER_OFFSETS = [9, 12] as const;
+
+/**
+ * Odometer from the cluster's 22B002 reply, in km. The sources disagree on
+ * where the 24-bit value sits, so both places are read and a value is only
+ * accepted when it is plausible: not empty, not a fill value, and — when the
+ * battery's lifetime discharged energy is known — matching an EV's real
+ * consumption (60-400 Wh/km including losses and the 12 V side). When both
+ * places pass, the one most sources use (9-11) wins.
+ */
+export function decodeOdometer(payload: Uint8Array, dischargedKwh?: number): number | undefined {
+  const b = new Bytes(payload);
+  const plausible = ODOMETER_OFFSETS.map((offset) => {
+    const hi = b.u8(offset);
+    const lo = b.u16(offset + 1);
+    return hi === undefined || lo === undefined ? undefined : hi * 65536 + lo;
+  }).filter((km): km is number => {
+    if (km === undefined || km <= 0 || km >= 0xffffff || km > 1_500_000) return false;
+    if (dischargedKwh === undefined || dischargedKwh < 50) return true;
+    const whPerKm = (dischargedKwh * 1000) / km;
+    return whPerKm >= 60 && whPerKm <= 400;
+  });
+  return plausible[0];
+}
+
+/** World manufacturer identifiers of Hyundai Motor Group plants (Korea, Czechia, Turkey, USA, India). */
+const HMG_WMI = /^(KM[A-Z]|KN[A-Z]|TMA|NLH|5NP|5NM|5NT|5XY|U5Y|U6Y|MAL|MZB)/;
 
 /** Cells per page; a page that does not answer keeps its place with zeros (= not available). */
 const CELLS_PER_PAGE = 32;
@@ -114,12 +163,16 @@ async function readPid(ctx: ScanContext, kwp: boolean, did: number): Promise<Uin
   return Uint8Array.of(0x62, ...reply);
 }
 
-async function optional(ctx: ScanContext, pid: string | (() => Promise<Uint8Array>)): Promise<Uint8Array | undefined> {
+async function optional(
+  ctx: ScanContext,
+  pid: string | (() => Promise<Uint8Array>),
+  label = typeof pid === 'string' ? pid : 'BMS',
+): Promise<Uint8Array | undefined> {
   try {
     return typeof pid === 'string' ? await ctx.elm.request(BMS, pid) : await pid();
   } catch (error) {
     if (error instanceof ObdError && (error.code === 'aborted' || error.code === 'disconnected')) throw error;
-    ctx.log(`${typeof pid === 'string' ? pid : 'BMS'}: ${(error as Error).message}`);
+    ctx.log(`${label}: ${(error as Error).message}`);
     return undefined;
   }
 }
@@ -134,9 +187,15 @@ export const hyundaiKiaDriver: VehicleDriver = {
     ctx.step('identify');
     let vin = report.vehicle.vin ?? (await readVin(ctx));
     if (!vin) {
-      // Most HMG ECUs also answer UDS 22F190 (VIN).
-      const payload = await optional(ctx, '22F190');
-      vin = payload ? decodeVin(payload, 3) : undefined;
+      // Kona / Niro do not answer OBD mode 09 on every model year; the VMCU
+      // gives the VIN through KWP 1A 80 (OVMS vehicle_kianiroev), and most
+      // HMG control units also answer UDS 22 F190.
+      const vmcu = await optional(ctx, () => ctx.elm.request(VMCU, '1A80'), 'VIN (VMCU 1A80)');
+      vin = vmcu ? findVin(vmcu.subarray(2), HMG_WMI) : undefined;
+      if (!vin) {
+        const payload = await optional(ctx, '22F190');
+        vin = payload ? decodeVin(payload, 3) : undefined;
+      }
       if (vin) report.vehicle.vin = vin;
     }
     if (vin) report.vehicle.make = KIA_WMI.some((w) => vin!.startsWith(w)) ? 'Kia' : vin.startsWith('KMT') ? 'Genesis' : 'Hyundai';
@@ -166,6 +225,19 @@ export const hyundaiKiaDriver: VehicleDriver = {
     const d0105 = p0105 ? decode0105(p0105) : undefined;
     if (d0105) assignDefined(report.battery, d0105.battery);
     ctx.update();
+
+    // The odometer is not in the standard OBD set on these cars (PID A6 is
+    // not answered): the instrument cluster has it, while it is awake.
+    if (report.vehicle.odometerKm === undefined) {
+      const cluster = await optional(ctx, () => ctx.elm.request(CLUSTER, '22B002'), 'Odometer (cluster 22B002)');
+      const km = cluster ? decodeOdometer(cluster, report.counters.dischargedKwh) : undefined;
+      if (km !== undefined) {
+        report.vehicle.odometerKm = km;
+        ctx.update();
+      } else if (cluster) {
+        ctx.log('Odometer (cluster 22B002): reply did not hold a plausible distance.');
+      }
+    }
 
     ctx.step('cells');
     // Cell numbers must not shift when a page is lost: zeros keep its place.

@@ -90,12 +90,21 @@ export function simulatedKona(): SimCar {
       {
         tx: 0x7e0,
         rx: 0x7e8,
+        // Like the real car: no OBD odometer (PID A6); the cluster has it.
         respond: obdResponder({
           vin: 'KMHK581GFLU000123',
-          pids: { 0x42: [0x31, 0x38], 0x51: [0x08], 0xa6: [0x00, 0x07, 0x5b, 0x56] },
+          pids: { 0x42: [0x31, 0x38], 0x51: [0x08] },
         }),
       },
       { tx: 0x7e4, rx: 0x7ec, respond: (request) => (request[0] === 0x22 ? bms(request) : null) },
+      {
+        tx: 0x7c6,
+        rx: 0x7ce,
+        respond: (request) =>
+          request[0] === 0x22 && request[1] === 0xb0 && request[2] === 0x02
+            ? new PayloadBuilder(16, [0x62, 0xb0, 0x02]).u24(9, 48213).build()
+            : negative(request[0], 0x31),
+      },
     ],
   };
 }
@@ -166,8 +175,125 @@ export function simulatedLeaf(): SimCar {
   };
 }
 
+// ------------------------------------------------------- VW ID.3 (MEB)
+
+/** A 2021 ID.3 Pro S (77 kWh usable, 96 cells) that holds 72 kWh. */
+export function simulatedMeb(): SimCar {
+  const rand = wobble(23);
+  const cells = Array.from({ length: 96 }, (_, i) => Math.round((3.861 + rand() * 0.006 - (i === 41 ? 0.012 : 0)) * 1000) / 1000);
+  const did = (request: Uint8Array) => (request[1] << 8) | request[2];
+  const reply = (id: number, length: number) => new PayloadBuilder(3 + length, [0x62, id >> 8, id & 0xff]);
+  const bms = (request: Uint8Array): Uint8Array => {
+    if (request[0] !== 0x22) return negative(request[0], 0x11);
+    const id = did(request);
+    if (id >= 0x1e40 && id <= 0x1eab) {
+      const n = id - 0x1e40;
+      return reply(id, 2).u16(3, n < cells.length ? (cells[n] - 1) * 1000 : 0x0ffe).build();
+    }
+    if (id >= 0x1eae && id <= 0x1ebd) return reply(id, 2).u16(3, (12 + (id % 3) * 0.5 + 40) * 8).build();
+    switch (id) {
+      case 0x028c:
+        return reply(id, 1).u8(3, 154).build(); // 61.6 %
+      case 0x1e3b:
+        return reply(id, 2).u16(3, 371.4 * 4).build();
+      case 0x1e3d:
+        return reply(id, 4).u32(3, 150_000 - 1234).build(); // 12.34 A out of the pack
+      case 0x1e33:
+        return reply(id, 4).u16(3, Math.max(...cells) * 4096).u16(5, cells.indexOf(Math.max(...cells)) + 1).build();
+      case 0x1e34:
+        return reply(id, 4).u16(3, Math.min(...cells) * 4096).u16(5, 42).build();
+      case 0x1e32:
+        return reply(id, 16)
+          .u32(3, 61_000 / 0.0018204441)
+          .u32(7, -58_000 / 0.0018204441)
+          .u32(11, 22_500 * 8583.07123641215)
+          .u32(15, -21_300 * 8583.07123641215)
+          .build();
+      case 0x189d:
+        return reply(id, 4).u16(3, 14 * 64).u16(5, 13 * 64).build();
+      case 0x7448:
+        return reply(id, 1).u8(3, 0).build();
+      default:
+        return negative(0x22, 0x31);
+    }
+  };
+  const gateway29 = (request: Uint8Array): Uint8Array => {
+    if (request[0] === 0x22 && did(request) === 0x295a) return reply(0x295a, 3).u24(3, 38_412).build();
+    return negative(request[0], 0x31);
+  };
+  const gateway = (request: Uint8Array): Uint8Array => {
+    if (request[0] === 0x22 && did(request) === 0x2ab2) return reply(0x2ab2, 4).u16(3, 72_000 / 50).build();
+    if (request[0] === 0x22 && did(request) === 0x2ab8) return reply(0x2ab8, 4).u16(5, 44_000 / 25).build();
+    return negative(request[0], 0x31);
+  };
+  return {
+    id: 'meb',
+    label: 'Volkswagen ID.3 Pro S (MEB)',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'WVWZZZE1ZMP012345', pids: { 0x42: [0x38, 0x9c] } }) },
+      { tx: 0x17fc007b, rx: 0x17fe007b, respond: bms },
+      { tx: 0x17fc0076, rx: 0x17fe0076, respond: gateway29 },
+      { tx: 0x710, rx: 0x77a, respond: gateway },
+    ],
+  };
+}
+
+// ---------------------------------------------------------- smart EQ (453)
+
+/** A smart EQ fortwo with 93.5 % SOH and one slightly low cell. */
+export function simulatedSmartEq(): SimCar {
+  const rand = wobble(31);
+  const cells = Array.from({ length: 96 }, (_, i) => 3.871 + rand() * 0.008 - (i === 63 ? 0.018 : 0));
+  const kwp = (pid: number, length: number) => new PayloadBuilder(2 + length, [0x61, pid]);
+  const lbc = (request: Uint8Array): Uint8Array => {
+    if (request[0] !== 0x21) return negative(request[0], 0x11);
+    switch (request[1]) {
+      case 0x61:
+        return kwp(0x61, 18).u16(8, 50.2 * 360).u8(10, 93.5 * 2).u32(11, 41_230).build();
+      case 0x07:
+        return kwp(0x07, 24)
+          .u16(2, Math.min(...cells) * 1024)
+          .u16(4, Math.max(...cells) * 1024)
+          .u16(10, 371.2 * 64)
+          .u16(12, 3.5 * 32) // the controller counts charging as positive: 3.5 A in
+          .u8(24, 12.9 * 8)
+          .build();
+      case 0x08:
+        return kwp(0x08, 16).u16(8, 76.4 * 16).build();
+      case 0x25:
+        return kwp(0x25, 4).u16(3, 78 * 16).build();
+      case 0x04: {
+        const p = kwp(0x04, 60);
+        for (let w = 0; w < 30; w += 1) p.u16(2 + 2 * w, (17 + (w % 4) * 0.5) * 64);
+        return p.build();
+      }
+      case 0x02:
+        return kwp(0x02, 8).u32(2, 297_000).u32(6, 300_000).build();
+      case 0x41:
+      case 0x42: {
+        const from = request[1] === 0x41 ? 0 : 48;
+        const p = kwp(request[1], 96);
+        for (let i = 0; i < 48; i += 1) p.u16(2 + 2 * i, cells[from + i] * 1024);
+        return p.build();
+      }
+      default:
+        return negative(0x21, 0x12);
+    }
+  };
+  return {
+    id: 'smart-eq',
+    label: 'smart EQ fortwo (453)',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'WME4530421K123456', pids: { 0x42: [0x32, 0x64] } }) },
+      { tx: 0x79b, rx: 0x7bb, respond: lbc },
+    ],
+  };
+}
+
 export const SIMULATED_CARS = {
   kona: { label: 'Hyundai Kona Electric 64 kWh', create: simulatedKona },
   leaf: { label: 'Nissan Leaf 40 kWh (ZE1)', create: simulatedLeaf },
+  meb: { label: 'Volkswagen ID.3 Pro S (MEB, 77 kWh)', create: simulatedMeb },
+  smartEq: { label: 'smart EQ fortwo (453)', create: simulatedSmartEq },
 } as const;
 export type SimulatedCarId = keyof typeof SIMULATED_CARS;

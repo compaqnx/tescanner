@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decode0105 } from '../src/client/vehicles/hyundaiKia';
+import { decode0101, decode0105, decodeOdometer } from '../src/client/vehicles/hyundaiKia';
+import { findVin } from '../src/client/vehicles/obd2';
 import { ze1PackClass } from '../src/client/vehicles/nissanLeaf';
 import { applyTeslaSignals } from '../src/client/vehicles/tesla';
+import { cellChartSvg } from '../src/server/pdf/charts';
 import { assess } from '../src/shared/health';
+import { buildSections } from '../src/shared/presentation';
 import { emptyReport } from '../src/shared/report';
 
 const report = () => emptyReport('en', 'generic', 'ble');
@@ -34,17 +37,98 @@ describe('SOH plausibility', () => {
 });
 
 describe('Hyundai / Kia', () => {
-  it('reads the best-cell deterioration with the SOH and rejects fill values', () => {
-    const payload = new Uint8Array(40);
+  // 220105 bytes from a real Kona 64 kWh scan (13 Dec 2026): SOH 96.2 %,
+  // most deteriorated cell #50, "minimum deterioration" 2.0 % at cell #5.
+  const kona0105 = () => {
+    const payload = new Uint8Array(46);
     payload.set([0x62, 0x01, 0x05]);
-    payload[28] = 0x03; // 0x03A2 = 930 → 93.0 %
-    payload[29] = 0xa2;
-    payload[31] = 0x03; // 0x0384 = 900 → 90.0 %
-    payload[32] = 0x84;
-    expect(decode0105(payload).battery).toMatchObject({ sohPct: 93, deteriorationMaxPct: 93, deteriorationMinPct: 90 });
-    payload[28] = 0;
-    payload[29] = 0x05;
+    payload.set([0x03, 0xc2], 28); // 962
+    payload[30] = 50;
+    payload.set([0x00, 0x14], 31); // 20
+    payload[33] = 5;
+    payload[34] = 101; // 50.5 %
+    return payload;
+  };
+
+  it('reads the SOH and never turns it into a deterioration spread', () => {
+    const battery = decode0105(kona0105()).battery;
+    expect(battery).toMatchObject({ sohPct: 96.2, deteriorationMaxCellNo: 50, deteriorationMinPct: 2, deteriorationMinCellNo: 5, socDisplayPct: 50.5 });
+    expect(battery.deteriorationMaxPct).toBeUndefined();
+
+    // That report was lowered one level for a "94 % deterioration spread".
+    const r = report();
+    r.meta.profileId = 'hyundai-kia';
+    Object.assign(r.battery, battery);
+    r.cellVoltages = new Array(98).fill(3.66);
+    const health = assess(r);
+    expect(health.factors.find((f) => f.id === 'deterioration')).toBeUndefined();
+    expect(health.verdict).toBe('excellent');
+    expect(health.verdictReason).toBeNull();
+  });
+
+  it('shows a pack whose cells all read the same as balanced, not as 98 "lowest" cells', () => {
+    const r = report();
+    r.meta.profileId = 'hyundai-kia';
+    Object.assign(r.battery, decode0105(kona0105()).battery);
+    r.cellVoltages = new Array(98).fill(3.66);
+    const health = assess(r);
+    expect(health.cells?.uniform).toBe(true);
+    expect(health.factors.find((f) => f.id === 'weakest')?.cellNo).toBeUndefined();
+
+    const rows = buildSections(r, health, 'en');
+    const value = (key: string) => [...rows.cellStats, ...rows.battery].find((row) => row.key === key)?.value;
+    expect(value('field.cellVoltageMinV')).toBe('3.660 V · all cells');
+    expect(value('field.cellUniform')).toContain('balanced');
+    expect(value('field.mostDeterioratedCell')).toBe('cell #50');
+    expect(value('field.deteriorationMaxPct')).toBeUndefined();
+
+    // PDF chart: no red (lowest) or green (highest) bars, and the last two
+    // cell numbers no longer print on top of each other.
+    const svg = cellChartSvg(r.cellVoltages);
+    expect(svg).not.toContain('#dc2626');
+    expect(svg).toMatch(/>98</);
+    expect(svg).not.toMatch(/>97</);
+    // A real spread still marks the lowest cell.
+    r.cellVoltages[10] = 3.64;
+    expect(cellChartSvg(r.cellVoltages)).toContain('#dc2626');
+  });
+
+  it('rejects SOH fill values', () => {
+    const payload = kona0105();
+    payload.set([0x00, 0x05], 28);
     expect(decode0105(payload).battery.sohPct).toBeUndefined();
+  });
+
+  it('treats power limits of 0 kW as not reported (car not in READY)', () => {
+    const payload = new Uint8Array(64);
+    payload.set([0x62, 0x01, 0x01]);
+    expect(decode0101(payload).battery.maxChargePowerKw).toBeUndefined();
+    expect(decode0101(payload).battery.maxDischargePowerKw).toBeUndefined();
+    payload.set([0x27, 0x10], 8); // 100.00 kW charge
+    payload.set([0x00, 0x00], 10);
+    expect(decode0101(payload).battery).toMatchObject({ maxChargePowerKw: 100, maxDischargePowerKw: 0 });
+  });
+
+  it('finds the odometer where the sources disagree, checking it against the energy used', () => {
+    const reply = (at: number, km: number) => {
+      const payload = new Uint8Array(16);
+      payload.set([0x62, 0xb0, 0x02]);
+      payload.set([km >> 16, (km >> 8) & 0xff, km & 0xff], at);
+      return payload;
+    };
+    expect(decodeOdometer(reply(9, 18_250), 2767)).toBe(18_250); // EVNotiPi / OVMS Niro layout
+    expect(decodeOdometer(reply(12, 18_250), 2767)).toBe(18_250); // OVMS Kona layout
+    // 2767 kWh over 900 km would be 3 kWh/km: not a distance.
+    expect(decodeOdometer(reply(9, 900), 2767)).toBeUndefined();
+    expect(decodeOdometer(reply(9, 0xffffff))).toBeUndefined();
+    expect(decodeOdometer(new Uint8Array([0x62, 0xb0, 0x02]))).toBeUndefined();
+  });
+
+  it('finds the VIN inside a VMCU identification reply', () => {
+    const text = 'xxTMAJ3815GLJ012345' + '00ABC';
+    const payload = Uint8Array.from([0x00, 0xff, ...[...text].map((c) => c.charCodeAt(0))]);
+    expect(findVin(payload)).toBe('TMAJ3815GLJ012345');
+    expect(findVin(Uint8Array.from([0x41, 0x42]))).toBeUndefined();
   });
 });
 

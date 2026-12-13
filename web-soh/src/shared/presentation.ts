@@ -122,6 +122,10 @@ export function buildSections(report: ScanReport, assessment: Assessment, locale
       ? undefined
       : `${n(battery.deteriorationMaxPct)} %${battery.deteriorationMaxCellNo ? ` · ${t('field.cellNo', { no: battery.deteriorationMaxCellNo })}` : ''}`,
   );
+  // Some BMSs name the most deteriorated cell without a figure (Hyundai / Kia 0105).
+  if (battery.deteriorationMaxPct === undefined && battery.deteriorationMaxCellNo) {
+    push(rows.battery, 'field.mostDeterioratedCell', t('field.cellNo', { no: battery.deteriorationMaxCellNo }));
+  }
   push(
     rows.battery,
     'field.deteriorationMinPct',
@@ -164,11 +168,14 @@ export function buildSections(report: ScanReport, assessment: Assessment, locale
       'field.cellsRead',
       battery.cellCountExpected ? `${cells.count} / ${battery.cellCountExpected}` : String(cells.count),
     );
-    push(rows.cellStats, 'field.cellVoltageMaxV', `${n(cells.maxV, 3)} V · ${t('field.cellNo', { no: cells.maxNo })}`);
-    push(rows.cellStats, 'field.cellVoltageMinV', `${n(cells.minV, 3)} V · ${t('field.cellNo', { no: cells.minNo })}`);
+    // When every cell reads the same, no cell is "the" highest or lowest.
+    const which = (no: number) => (cells.uniform ? t('field.allCells') : t('field.cellNo', { no }));
+    push(rows.cellStats, 'field.cellVoltageMaxV', `${n(cells.maxV, 3)} V · ${which(cells.maxNo)}`);
+    push(rows.cellStats, 'field.cellVoltageMinV', `${n(cells.minV, 3)} V · ${which(cells.minNo)}`);
     push(rows.cellStats, 'field.cellAvgV', `${n(cells.avgV, 3)} V`);
     push(rows.cellStats, 'field.cellDeltaMv', `${n(cells.deltaMv, 0)} mV`);
     push(rows.cellStats, 'field.cellStdMv', `${n(cells.stdMv, 1)} mV`);
+    if (cells.uniform) push(rows.cellStats, 'field.cellUniform', t('field.cellUniformValue'));
   }
 
   // Key measurements the car did not provide: listed so the reader knows they were looked for.

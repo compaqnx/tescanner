@@ -32,6 +32,8 @@ export class SimulatedElm327 implements Transport {
   private receiver: ((chunk: string) => void) | null = null;
   private input = '';
   private header = 0x7df;
+  /** 29-bit priority byte (ATCP), prefixed to a 6-digit ATSH header. ELM default 0x18. */
+  private priority = 0x18;
   private receiveFilter: number | null = null;
   private headers = false;
   private spaces = true;
@@ -177,7 +179,11 @@ export class SimulatedElm327 implements Transport {
       ok();
     } else if (at.startsWith('SH')) {
       const value = Number.parseInt(at.slice(2), 16);
-      this.header = at.length > 5 ? value : value & 0x7ff;
+      // 3 digits: 11-bit id; 6 digits: the low 24 bits of a 29-bit id, under ATCP.
+      this.header = at.length > 5 ? ((this.priority << 24) | value) >>> 0 : value & 0x7ff;
+      ok();
+    } else if (at.startsWith('CP')) {
+      this.priority = Number.parseInt(at.slice(2), 16) & 0x1f;
       ok();
     } else if (at.startsWith('CRA')) {
       this.receiveFilter = Number.parseInt(at.slice(3), 16);

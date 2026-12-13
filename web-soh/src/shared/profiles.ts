@@ -4,7 +4,7 @@
  * src/client/vehicles/<id>.ts and is registered under the same id.
  */
 
-export type ProfileId = 'generic' | 'hyundai-kia' | 'nissan-leaf' | 'tesla-3y' | 'tesla-sx';
+export type ProfileId = 'generic' | 'hyundai-kia' | 'nissan-leaf' | 'tesla-3y' | 'tesla-sx' | 'vw-ev' | 'smart' | 'mercedes-eq';
 export type SupportStatus = 'verified' | 'community' | 'experimental';
 export type CoverageKey =
   | 'soh'
@@ -79,6 +79,43 @@ export const PROFILES: ProfileInfo[] = [
     coverage: ['soh', 'cells', 'temps', 'current', 'energy'],
     vinPrefixes: ['5YJS', '5YJX'],
     note: 'Needs a powertrain-bus harness (as used by Scan My Tesla).',
+  },
+  {
+    id: 'vw-ev',
+    make: 'Volkswagen group',
+    name: 'ID.3, ID.4, ID.5, ID.7, ID.Buzz, Skoda Enyaq, Cupra Born, Audi Q4 e-tron, e-Golf, e-up!',
+    years: '2013+',
+    status: 'experimental',
+    acquisition: 'request',
+    // Usable (net) energy when new: what the gateway's energy content is compared with.
+    capacitiesKwh: [16.4, 21.2, 32, 32.3, 45, 52, 58, 59, 77, 79],
+    coverage: ['soh', 'cells', 'temps', 'current', 'energy', 'dtc'],
+    vinPrefixes: ['WVW', 'WVG', 'WV1', 'WV2', 'TMB', 'VSS', 'WAU', 'WA1'],
+    note: 'Capacities are usable kWh (ID.3 Pro = 58, Pro S = 77). The car must be switched on. Audi e-tron (GE), e-tron GT and Porsche Taycan are not supported.',
+  },
+  {
+    id: 'smart',
+    make: 'smart (Mercedes-Benz)',
+    name: 'EQ fortwo / forfour (453), fortwo electric drive (451)',
+    years: '2012–2024',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [17.6],
+    coverage: ['soh', 'cells', 'temps', 'current', 'dtc'],
+    vinPrefixes: ['WME'],
+    note: 'Scan with the car switched on and unplug the adapter afterwards: the battery controller is sensitive to OBD traffic while the car shuts down.',
+  },
+  {
+    id: 'mercedes-eq',
+    make: 'Mercedes-Benz',
+    name: 'EQA / EQB (live values only)',
+    years: '2021+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [66.5, 70.5],
+    coverage: ['temps', 'dtc'],
+    vinPrefixes: ['W1N243'],
+    note: 'Mercedes gives battery health and cell data only to its dealer tool: this profile shows state of charge, voltage and temperature. EQC, EQE and EQS are not readable with a generic adapter.',
   },
   {
     id: 'generic',

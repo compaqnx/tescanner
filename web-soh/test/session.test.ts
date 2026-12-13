@@ -19,7 +19,8 @@ describe('full scan against the simulator', () => {
     expect(report.meta.profileId).toBe('hyundai-kia');
     expect(report.vehicle.vin).toBe('KMHK581GFLU000123');
     expect(report.vehicle.make).toBe('Hyundai');
-    expect(report.vehicle.odometerKm).toBeCloseTo(48213.4, 1);
+    // From the instrument cluster (22B002): the car does not answer OBD PID A6.
+    expect(report.vehicle.odometerKm).toBe(48213);
     expect(report.battery.sohPct).toBeCloseTo(91.3, 5);
     expect(report.battery.socBmsPct).toBe(72.5);
     expect(report.battery.socDisplayPct).toBe(70);
@@ -33,7 +34,9 @@ describe('full scan against the simulator', () => {
     expect(report.cellVoltages[36]).toBeCloseTo(3.82, 5);
     // Not inferred from the cell count (98 cells: Kona/Niro 39 or 64 kWh); the BMS SOH is used.
     expect(report.vehicle.nominalCapacityKwh).toBeUndefined();
-    expect(report.battery.deteriorationMaxPct).toBe(report.battery.sohPct);
+    // 0105 holds the most deteriorated cell's number, not a percentage.
+    expect(report.battery.deteriorationMaxPct).toBeUndefined();
+    expect(report.battery.deteriorationMaxCellNo).toBe(37);
     expect(report.moduleTempsC).toEqual([18, 19, 17, 18]);
     expect(ScanReportSchema.safeParse(report).success).toBe(true);
 

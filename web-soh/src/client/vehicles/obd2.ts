@@ -49,10 +49,35 @@ async function attempt<T>(ctx: ScanContext, label: string, read: () => Promise<T
   }
 }
 
+/**
+ * Finds a VIN inside an identification reply whose layout varies between
+ * control units (KWP 1A 80, 21 81, …): any run of 17 VIN characters, the
+ * first one matching `preferred` (a maker's WMI) if given.
+ */
+export function findVin(payload: Uint8Array, preferred?: RegExp): string | undefined {
+  const text = String.fromCharCode(...payload);
+  const found: string[] = [];
+  for (let i = 0; i + 17 <= text.length; i += 1) {
+    const window = text.slice(i, i + 17);
+    if (VIN_RE.test(window)) found.push(window);
+  }
+  return (preferred && found.find((vin) => preferred.test(vin))) || found[0];
+}
+
+/**
+ * VIN through OBD mode 09, then UDS 22 F190 to all control units. Electric
+ * cars are exempt from emissions OBD, so many (Kona, ID.3, EQ models) do not
+ * answer mode 09 at all while their control units do answer 22 F190.
+ */
 export async function readVin(ctx: ScanContext): Promise<string | undefined> {
   const payload = await attempt(ctx, 'VIN', () => ctx.elm.obdRequest('0902', 4000));
   // 49 02 01 <17 ASCII>
-  const vin = payload ? decodeVin(payload, 3) : undefined;
+  let vin = payload ? decodeVin(payload, 3) : undefined;
+  if (!vin) {
+    // 62 F1 90 <17 ASCII>
+    const uds = await attempt(ctx, 'VIN (22F190)', () => ctx.elm.obdRequest('22F190', 4000));
+    vin = uds && uds[0] === 0x62 ? decodeVin(uds, 3) : undefined;
+  }
   if (vin) ctx.report.vehicle.vin = vin;
   return vin;
 }

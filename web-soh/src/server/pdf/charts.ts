@@ -40,13 +40,18 @@ export function gaugeSvg(percent: number | null, color: string, label: string, v
 </svg>`;
 }
 
-/** Bar chart of all cell voltages; lowest cell red, highest green, average dashed. */
+/**
+ * Bar chart of all cell voltages; lowest cell red, highest green, average
+ * dashed. When every cell reads the same there is no lowest or highest cell,
+ * so all bars keep the neutral colour (they used to be painted red).
+ */
 export function cellChartSvg(cells: number[], width = 515, height = 170): string {
   const real = cells.filter((v) => v >= 1.5);
   if (real.length < 2) return '';
   const min = Math.min(...real);
   const max = Math.max(...real);
   const avg = real.reduce((a, b) => a + b, 0) / real.length;
+  const uniform = max - min < 0.0005;
   // Zoom on the populated range so a few mV of imbalance are visible.
   const pad = Math.max(0.01, (max - min) * 0.25);
   const lo = min - pad;
@@ -61,7 +66,7 @@ export function cellChartSvg(cells: number[], width = 515, height = 170): string
   const bars = cells
     .map((v, i) => {
       if (v < 1.5) return '';
-      const color = v === min ? COLORS.bad : v === max ? COLORS.good : COLORS.accent;
+      const color = uniform ? COLORS.accent : v === min ? COLORS.bad : v === max ? COLORS.good : COLORS.accent;
       const y = yOf(v);
       return `<rect x="${(left + i * barW + barW * 0.12).toFixed(2)}" y="${y.toFixed(2)}" width="${Math.max(0.6, barW * 0.76).toFixed(2)}" height="${(6 + plotH - y).toFixed(2)}" fill="${color}"/>`;
     })
@@ -78,7 +83,7 @@ export function cellChartSvg(cells: number[], width = 515, height = 170): string
   const labelEvery = cells.length > 120 ? 24 : cells.length > 60 ? 12 : 8;
   const labels = cells
     .map((_, i) =>
-      i % labelEvery === 0 || i === cells.length - 1
+      (i % labelEvery === 0 && cells.length - 1 - i >= labelEvery / 2) || i === cells.length - 1
         ? `<text x="${(left + i * barW + barW / 2).toFixed(2)}" y="${height - 5}" text-anchor="middle" font-size="7" fill="${COLORS.muted}">${i + 1}</text>`
         : '',
     )

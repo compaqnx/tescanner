@@ -36,6 +36,12 @@ export interface CellStats {
   deltaMv: number;
   minNo: number;
   maxNo: number;
+  /**
+   * Every cell reads the same value. Common on BMSs that report cells in
+   * coarse steps (20 mV on Hyundai / Kia): the pack is balanced within one
+   * step, and no single cell is "the lowest" or "the highest".
+   */
+  uniform: boolean;
 }
 
 export interface Assessment {
@@ -76,6 +82,7 @@ export function cellStats(report: ScanReport): CellStats | null {
     deltaMv: (max.value - min.value) * 1000,
     minNo: min.no,
     maxNo: max.no,
+    uniform: max.value - min.value < 0.0005,
   };
 }
 
@@ -161,7 +168,7 @@ export function assess(report: ScanReport): Assessment {
   if (cells && cells.count >= 8) {
     const sagMv = (cells.avgV - cells.minV) * 1000;
     weakestScore = sagMv <= 10 ? 100 : Math.max(0, 100 - ((sagMv - 10) / 50) * 100);
-    factors.push({ id: 'weakest', value: sagMv, unit: 'mV', state: stateOf(weakestScore), cellNo: cells.minNo });
+    factors.push({ id: 'weakest', value: sagMv, unit: 'mV', state: stateOf(weakestScore), cellNo: cells.uniform ? undefined : cells.minNo });
   }
 
   // 4. Deterioration spread reported by the BMS (Hyundai/Kia).

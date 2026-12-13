@@ -166,8 +166,9 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
       const row: TableCell[] = [];
       for (let j = 0; j < perRow; j += 1) {
         const v = report.cellVoltages[i + j];
-        const isMin = health.cells && i + j + 1 === health.cells.minNo;
-        const isMax = health.cells && i + j + 1 === health.cells.maxNo;
+        const marked = health.cells && !health.cells.uniform;
+        const isMin = marked && i + j + 1 === health.cells!.minNo;
+        const isMax = marked && i + j + 1 === health.cells!.maxNo;
         row.push(
           v === undefined
             ? ''

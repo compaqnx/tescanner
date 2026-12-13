@@ -1,9 +1,11 @@
 import type { ProfileId } from '../../shared/profiles';
 import { hyundaiKiaDriver } from './hyundaiKia';
+import { mercedesEqDriver, smartDriver } from './mercedes';
 import { nissanLeafDriver } from './nissanLeaf';
 import { genericDriver } from './obd2';
 import { tesla3yDriver, teslaSxDriver } from './tesla';
 import type { VehicleDriver } from './types';
+import { vwDriver } from './vw';
 
 /**
  * Every supported car family. To add one: write a driver (see hyundaiKia.ts),
@@ -15,4 +17,7 @@ export const DRIVERS: Record<ProfileId, VehicleDriver> = {
   'nissan-leaf': nissanLeafDriver,
   'tesla-3y': tesla3yDriver,
   'tesla-sx': teslaSxDriver,
+  'vw-ev': vwDriver,
+  smart: smartDriver,
+  'mercedes-eq': mercedesEqDriver,
 };
