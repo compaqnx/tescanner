@@ -406,16 +406,8 @@ export function SettingsPage() {
         </div>
       </form>
 
-      {/* Downloadable ZIP export for local git commit/push */}
-      <Card title={t('settings.updates')} icon="download">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="text-sm text-[var(--text-2)] max-w-2xl">{t('settings.updatesHint')}</p>
-          <a href={adminApi.exportZipUrl()} download="tescanner-web-soh-updated.zip" className="btn-base btn-ink">
-            <Icon name="download" size={16} />
-            <span>{t('settings.downloadZip')}</span>
-          </a>
-        </div>
-      </Card>
+      {/* In-page ZIP export + unpack script for iframe previews */}
+      <ExportCard />
 
       <PasswordCard />
 
@@ -423,6 +415,113 @@ export function SettingsPage() {
         {system.data && <p className="text-sm text-[var(--text-2)]">{system.data.adminIpRestricted ? t('settings.ipRestricted') : t('settings.ipOpen')}</p>}
       </Card>
     </div>
+  );
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary).replace(/(.{76})/g, '$1\n');
+}
+
+function ExportCard() {
+  const t = useAdminT();
+  const [busy, setBusy] = useState<'zip' | 'script' | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
+  const [manualScript, setManualScript] = useState<string | null>(null);
+
+  const fetchZipBuffer = async () => {
+    const res = await fetch(adminApi.exportZipUrl(), { credentials: 'include' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.arrayBuffer();
+  };
+
+  const downloadZip = async () => {
+    setBusy('zip');
+    setFeedback(null);
+    try {
+      const buffer = await fetchZipBuffer();
+      const blob = new Blob([buffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'tescanner-web-soh-updated.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyScript = async () => {
+    setBusy('script');
+    setFeedback(null);
+    setManualScript(null);
+    try {
+      const buffer = await fetchZipBuffer();
+      const b64 = bytesToBase64(new Uint8Array(buffer));
+      const script = [
+        "cat <<'EOF' | (base64 -d 2>/dev/null || base64 -D) > tescanner-web-soh-updated.zip && unzip -o tescanner-web-soh-updated.zip -d .",
+        b64,
+        'EOF',
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(script);
+        setFeedback({ kind: 'info', text: t('settings.scriptCopied') });
+      } catch {
+        setManualScript(script);
+      }
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card title={t('settings.updates')} icon="download">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="text-sm text-[var(--text-2)] max-w-2xl">{t('settings.updatesHint')}</p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button type="button" className="btn-base btn-ink" disabled={busy !== null} onClick={downloadZip}>
+              <Icon name="download" size={16} />
+              <span>{busy === 'zip' ? t('common.loading') : t('settings.downloadZip')}</span>
+            </button>
+            <button type="button" className="btn-base btn-secondary" disabled={busy !== null} onClick={copyScript}>
+              <Icon name="copy" size={15} />
+              <span>{busy === 'script' ? t('common.loading') : t('settings.copyScript')}</span>
+            </button>
+          </div>
+        </div>
+
+        {feedback && (
+          <Banner kind={feedback.kind} icon={feedback.kind === 'info' ? 'check' : 'alert'}>
+            {feedback.text}
+          </Banner>
+        )}
+
+        {manualScript && (
+          <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+            <p className="text-xs font-medium text-[var(--text-2)]">{t('settings.scriptManual')}</p>
+            <textarea
+              readOnly
+              rows={5}
+              value={manualScript}
+              onFocus={(e) => e.currentTarget.select()}
+              className="input-control mono text-xs"
+            />
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 

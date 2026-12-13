@@ -214,8 +214,11 @@ export const adminEn = {
   'settings.logoInvalid': 'Could not read that image file.',
   'settings.preview': 'Light / dark preview',
   'settings.updates': 'Project updates & export',
-  'settings.updatesHint': 'Download a clean archive of the updated web-soh source files to commit and push from your machine.',
+  'settings.updatesHint': 'Download a clean archive of the updated web-soh source files, or copy a shell unpack script to recreate it from your terminal.',
   'settings.downloadZip': 'Download web-soh (.zip)',
+  'settings.copyScript': 'Copy unpack script',
+  'settings.scriptCopied': 'Shell unpack script copied to clipboard. Paste and run it inside your local tescanner repository folder.',
+  'settings.scriptManual': 'Clipboard access is restricted here — select and copy the script below, then run it inside your local tescanner repository folder:',
 } as const;
 
 export type AdminKey = keyof typeof adminEn;
@@ -433,8 +436,11 @@ export const adminRo: Record<AdminKey, string> = {
   'settings.logoInvalid': 'Fișierul imagine nu a putut fi citit.',
   'settings.preview': 'Previzualizare luminos / întunecat',
   'settings.updates': 'Actualizări proiect și export',
-  'settings.updatesHint': 'Descarcă arhiva curată cu fișierele sursă web-soh actualizate pentru a le publica de pe calculatorul tău.',
+  'settings.updatesHint': 'Descarcă arhiva curată cu fișierele sursă web-soh actualizate sau copiază scriptul shell pentru a o recrea din terminal.',
   'settings.downloadZip': 'Descarcă web-soh (.zip)',
+  'settings.copyScript': 'Copiază scriptul de dezarhivare',
+  'settings.scriptCopied': 'Scriptul a fost copiat. Lipește-l și rulează-l în folderul local al repository-ului tescanner.',
+  'settings.scriptManual': 'Accesul la clipboard este restricționat — selectează și copiază scriptul de mai jos în folderul local tescanner:',
 };
 
 export type AdminT = (key: AdminKey, params?: Record<string, string | number>) => string;
