@@ -1,0 +1,52 @@
+# SOH web scanner: runs next to the existing .Urban stack, reached only through its Caddy.
+# No host port is published: Caddy (urban-caddy) reaches it as soh-web:8787 on the
+# shared network "urban_shared_frontend".
+#
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+services:
+  soh-web:
+    build:
+      context: ..
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: soh-web:latest
+    container_name: soh-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8787
+      TRUST_PROXY: "true"
+      DATA_DIR: /app/data
+    volumes:
+      # Access codes, settings, report history and the activity log (SQLite).
+      - soh-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - urban_shared_frontend
+
+volumes:
+  soh-data:
+
+networks:
+  urban_shared_frontend:
+    external: true

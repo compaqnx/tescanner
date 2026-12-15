@@ -1,0 +1,3273 @@
+diff --git a/web-soh/src/admin/AdminApp.tsx b/web-soh/src/admin/AdminApp.tsx
+index ce9d56f..a279ecb 100644
+--- a/web-soh/src/admin/AdminApp.tsx
++++ b/web-soh/src/admin/AdminApp.tsx
+@@ -163,15 +163,15 @@ function AdminHeader({ onLogout }: { onLogout?: () => void }) {
+             className="hidden lg:block absolute -bottom-[3.5px] -right-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
+           />
+ 
+-          <div className="flex items-center gap-7 min-w-0">
+-            <a href="#/dashboard" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
++          <div className="flex items-center gap-6 min-w-0 flex-1">
++            <a href="#/dashboard" className="flex items-center gap-2.5 whitespace-nowrap shrink-0 min-w-0 max-w-[220px]">
+               <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
+-              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)]">
++              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)] truncate">
+                 {siteTitle}
+               </span>
+             </a>
+ 
+-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
++            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium shrink-0">
+               <a href="/" className="text-[var(--text-2)] hover:text-[var(--text)] whitespace-nowrap shrink-0 transition-colors">
+                 {appT('nav.scanner')}
+               </a>
+diff --git a/web-soh/src/admin/api.ts b/web-soh/src/admin/api.ts
+index 4099f8d..3f5111a 100644
+--- a/web-soh/src/admin/api.ts
++++ b/web-soh/src/admin/api.ts
+@@ -1,5 +1,6 @@
+ /** Admin API client (same-origin, HttpOnly admin cookie). */
+ import type { AccessCode } from '../server/store/codes';
++import type { SnapshotCounts, SnapshotKind, SnapshotSummary } from '../server/store/backup';
+ import type { EventRecord } from '../server/store/events';
+ import type { ReportRecord } from '../server/store/reports';
+ import type { Settings } from '../server/store/settings';
+@@ -8,7 +9,7 @@ import type { Stats } from '../server/store/stats';
+ import type { UserRecord } from '../server/store/users';
+ import type { VisitStats } from '../server/store/visits';
+ 
+-export type { AccessCode, EventRecord, Order, OrderStatus, Product, ProductCategory, ProductImageKey, ReportRecord, Settings, Stats };
++export type { AccessCode, EventRecord, Order, OrderStatus, Product, ProductCategory, ProductImageKey, ReportRecord, Settings, SnapshotCounts, SnapshotKind, SnapshotSummary, Stats };
+ 
+ export interface SystemInfo {
+   version: string;
+@@ -107,6 +108,29 @@ export const adminApi = {
+   purge: () => call<{ reports: number; events: number }>('POST', '/maintenance/purge'),
+   exportZipUrl: () => '/api/admin/export.zip',
+ 
++  backups: () => call<{ items: SnapshotSummary[] }>('GET', '/backups'),
++  createBackup: (label?: string) => call<SnapshotSummary>('POST', '/backups', label ? { label } : {}),
++  exportBackupUrl: (format: 'zip' | 'db') => `/api/admin/backups/export?format=${format}`,
++  downloadBackupUrl: (id: string, format: 'zip' | 'db') => `/api/admin/backups/${encodeURIComponent(id)}/download?format=${format}`,
++  restoreSnapshot: (id: string) =>
++    call<{ restored: SnapshotSummary; preRestoreSnapshot: SnapshotSummary }>('POST', `/backups/${encodeURIComponent(id)}/restore`),
++  restoreBackupFile: async (file: File) => {
++    const buffer = await file.arrayBuffer();
++    const response = await fetch('/api/admin/backups/restore', {
++      method: 'POST',
++      credentials: 'same-origin',
++      headers: { 'Content-Type': 'application/octet-stream' },
++      body: buffer,
++    });
++    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
++    if (!response.ok) {
++      if (response.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
++      throw new ApiError(response.status, String(data.error ?? `HTTP ${response.status}`), data);
++    }
++    return data as { restored: SnapshotCounts; preRestoreSnapshot: SnapshotSummary };
++  },
++  deleteBackup: (id: string) => call<void>('DELETE', `/backups/${encodeURIComponent(id)}`),
++
+   products: () => call<{ items: Product[] }>('GET', '/products'),
+   createProduct: (input: {
+     title: string;
+diff --git a/web-soh/src/admin/i18n.ts b/web-soh/src/admin/i18n.ts
+index 8c63972..4708f4a 100644
+--- a/web-soh/src/admin/i18n.ts
++++ b/web-soh/src/admin/i18n.ts
+@@ -271,6 +271,29 @@ export const adminEn = {
+   'shop.storefrontDisabled': 'Disabled',
+   'shop.storefrontEnable': 'Enable shop',
+   'shop.storefrontDisable': 'Disable shop',
++  'settings.backups': 'Database & data backups',
++  'settings.backupsHint':
++    'Save server-side restore snapshots or download a full ZIP archive (SQLite database + reports, passports, accounts, access codes, orders, and logs). Restoring automatically saves a pre-restore snapshot first.',
++  'backups.create': 'Create snapshot',
++  'backups.creating': 'Creating snapshot…',
++  'backups.labelPlaceholder': 'Snapshot label (optional)',
++  'backups.downloadZip': 'Full backup (.zip)',
++  'backups.downloadDb': 'SQLite DB (.db)',
++  'backups.uploadRestore': 'Restore from file…',
++  'backups.uploadSelected': 'Ready to restore from “{name}” ({size}). Current database will be backed up first.',
++  'backups.uploadConfirm': 'Apply backup file',
++  'backups.none': 'No snapshots saved yet. Create one above to keep a point-in-time restore point.',
++  'backups.kind.manual': 'Manual',
++  'backups.kind.preRestore': 'Pre-restore',
++  'backups.restore': 'Restore',
++  'backups.restoring': 'Restoring…',
++  'backups.restoreConfirm': 'Confirm restore',
++  'backups.restored': 'Database and data restored. A safety snapshot (“{preLabel}”) was saved beforehand.',
++  'backups.delete': 'Delete',
++  'backups.deleteConfirm': 'Confirm delete',
++  'backups.counts': '{reports} reports · {passports} passports · {users} accounts · {orders} orders',
++  'backups.zipShort': '.zip',
++  'backups.dbShort': '.db',
+ } as const;
+ 
+ export type AdminKey = keyof typeof adminEn;
+@@ -544,6 +567,29 @@ export const adminRo: Record<AdminKey, string> = {
+   'shop.storefrontDisabled': 'Dezactivat',
+   'shop.storefrontEnable': 'Activează magazinul',
+   'shop.storefrontDisable': 'Dezactivează magazinul',
++  'settings.backups': 'Backup bază de date și date',
++  'settings.backupsHint':
++    'Salvează snapshot-uri pe server sau descarcă o arhivă completă ZIP (baza SQLite + rapoarte, pașapoarte, conturi, coduri, comenzi și jurnal). Restaurarea creează automat un snapshot de siguranță înainte.',
++  'backups.create': 'Creează snapshot',
++  'backups.creating': 'Se creează…',
++  'backups.labelPlaceholder': 'Etichetă snapshot (opțional)',
++  'backups.downloadZip': 'Backup complet (.zip)',
++  'backups.downloadDb': 'Bază SQLite (.db)',
++  'backups.uploadRestore': 'Restaurează din fișier…',
++  'backups.uploadSelected': 'Pregătit pentru restaurare din „{name}” ({size}). Baza actuală va fi salvată înainte.',
++  'backups.uploadConfirm': 'Aplică backup-ul',
++  'backups.none': 'Nu există snapshot-uri salvate. Creează unul mai sus pentru un punct de restaurare.',
++  'backups.kind.manual': 'Manual',
++  'backups.kind.preRestore': 'Pre-restaurare',
++  'backups.restore': 'Restaurează',
++  'backups.restoring': 'Se restaurează…',
++  'backups.restoreConfirm': 'Confirmă restaurarea',
++  'backups.restored': 'Baza de date și datele au fost restaurate. S-a salvat înainte snapshot-ul „{preLabel}”.',
++  'backups.delete': 'Șterge',
++  'backups.deleteConfirm': 'Confirmă ștergerea',
++  'backups.counts': '{reports} rapoarte · {passports} pașapoarte · {users} conturi · {orders} comenzi',
++  'backups.zipShort': '.zip',
++  'backups.dbShort': '.db',
+ };
+ 
+ export type AdminT = (key: AdminKey, params?: Record<string, string | number>) => string;
+diff --git a/web-soh/src/admin/pages/SettingsPage.tsx b/web-soh/src/admin/pages/SettingsPage.tsx
+index b8400f5..6c229c0 100644
+--- a/web-soh/src/admin/pages/SettingsPage.tsx
++++ b/web-soh/src/admin/pages/SettingsPage.tsx
+@@ -1,8 +1,9 @@
+-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
++import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+ import { DEFAULT_BRAND_COLOR, DEFAULT_SITE_NAME, deriveBrandPalette, normalizeHexColor } from '../../shared/branding';
++import { formatDateTime } from '../../shared/i18n';
+ import { usePreferences } from '../../client/app/preferences';
+-import { Banner, BrandMark, Card, Icon } from '../../client/components/ui';
+-import { adminApi, type Settings } from '../api';
++import { Banner, BrandMark, Card, Icon, StatusText } from '../../client/components/ui';
++import { adminApi, type Settings, type SnapshotSummary } from '../api';
+ import { useLoad } from '../hooks';
+ import { useAdminT } from '../i18n';
+ 
+@@ -423,6 +424,14 @@ export function SettingsPage() {
+         </div>
+       </form>
+ 
++      {/* Database + reports/passports/orders backup & snapshot restore */}
++      <BackupCard
++        onRestored={() => {
++          loaded.reload();
++          system.reload();
++        }}
++      />
++
+       {/* In-page ZIP export + unpack script for iframe previews */}
+       <ExportCard />
+ 
+@@ -435,6 +444,311 @@ export function SettingsPage() {
+   );
+ }
+ 
++function formatBytes(bytes: number): string {
++  if (bytes < 1024) return `${bytes} B`;
++  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
++  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
++}
++
++function BackupCard({ onRestored }: { onRestored(): void }) {
++  const t = useAdminT();
++  const { locale } = usePreferences();
++  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
++  const [loading, setLoading] = useState(true);
++  const [label, setLabel] = useState('');
++  const [creating, setCreating] = useState(false);
++  const [restoringId, setRestoringId] = useState<string | null>(null);
++  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
++  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
++  const [pendingFile, setPendingFile] = useState<File | null>(null);
++  const [uploading, setUploading] = useState(false);
++  const [feedback, setFeedback] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
++  const uploadRef = useRef<HTMLInputElement>(null);
++
++  const loadSnapshots = useCallback(async () => {
++    setLoading(true);
++    try {
++      const res = await adminApi.backups();
++      setSnapshots(res.items);
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
++    } finally {
++      setLoading(false);
++    }
++  }, [t]);
++
++  useEffect(() => {
++    void loadSnapshots();
++  }, [loadSnapshots]);
++
++  const create = async (event: FormEvent) => {
++    event.preventDefault();
++    setCreating(true);
++    setFeedback(null);
++    try {
++      await adminApi.createBackup(label.trim() || undefined);
++      setLabel('');
++      await loadSnapshots();
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
++    } finally {
++      setCreating(false);
++    }
++  };
++
++  const restoreById = async (id: string) => {
++    setRestoringId(id);
++    setConfirmRestoreId(null);
++    setFeedback(null);
++    try {
++      const res = await adminApi.restoreSnapshot(id);
++      setFeedback({ kind: 'info', text: t('backups.restored', { preLabel: res.preRestoreSnapshot.label }) });
++      await loadSnapshots();
++      onRestored();
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
++    } finally {
++      setRestoringId(null);
++    }
++  };
++
++  const onFilePick = (event: ChangeEvent<HTMLInputElement>) => {
++    const file = event.target.files?.[0] ?? null;
++    event.target.value = '';
++    setFeedback(null);
++    setPendingFile(file);
++  };
++
++  const applyUploadedFile = async () => {
++    if (!pendingFile) return;
++    setUploading(true);
++    setFeedback(null);
++    try {
++      const res = await adminApi.restoreBackupFile(pendingFile);
++      setPendingFile(null);
++      setFeedback({ kind: 'info', text: t('backups.restored', { preLabel: res.preRestoreSnapshot.label }) });
++      await loadSnapshots();
++      onRestored();
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
++    } finally {
++      setUploading(false);
++    }
++  };
++
++  const removeSnapshot = async (id: string) => {
++    setConfirmDeleteId(null);
++    setFeedback(null);
++    try {
++      await adminApi.deleteBackup(id);
++      await loadSnapshots();
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
++    }
++  };
++
++  return (
++    <Card title={t('settings.backups')} icon="package">
++      <div className="space-y-5">
++        <p className="text-sm text-[var(--text-2)] max-w-3xl">{t('settings.backupsHint')}</p>
++
++        <div className="flex flex-wrap items-center justify-between gap-3">
++          <form className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]" onSubmit={create}>
++            <input
++              className="input-control !w-56 flex-1 min-w-[180px] max-w-xs"
++              placeholder={t('backups.labelPlaceholder')}
++              value={label}
++              maxLength={80}
++              onChange={(e) => setLabel(e.target.value)}
++            />
++            <button type="submit" className="btn-base btn-primary" disabled={creating}>
++              <Icon name="plus" size={15} />
++              <span>{creating ? t('backups.creating') : t('backups.create')}</span>
++            </button>
++          </form>
++
++          <div className="flex flex-wrap items-center gap-2">
++            <a href={adminApi.exportBackupUrl('zip')} className="btn-base btn-ink" download>
++              <Icon name="download" size={15} />
++              <span>{t('backups.downloadZip')}</span>
++            </a>
++            <a href={adminApi.exportBackupUrl('db')} className="btn-base btn-secondary" download>
++              <Icon name="download" size={15} />
++              <span>{t('backups.downloadDb')}</span>
++            </a>
++            <input
++              ref={uploadRef}
++              type="file"
++              accept=".zip,.db,.sqlite,.json,.gz"
++              onChange={onFilePick}
++              className="sr-only"
++            />
++            <button
++              type="button"
++              className="btn-base btn-secondary"
++              disabled={uploading}
++              onClick={() => uploadRef.current?.click()}
++            >
++              <Icon name="refresh" size={15} />
++              <span>{t('backups.uploadRestore')}</span>
++            </button>
++          </div>
++        </div>
++
++        {pendingFile && (
++          <div className="rounded-[8px] border border-[color-mix(in_srgb,var(--watch)_40%,transparent)] bg-[var(--watch-soft)] p-3.5 flex flex-wrap items-center justify-between gap-3">
++            <p className="text-xs sm:text-sm text-[var(--text)]">
++              {t('backups.uploadSelected', { name: pendingFile.name, size: formatBytes(pendingFile.size) })}
++            </p>
++            <div className="flex items-center gap-2">
++              <button type="button" className="btn-base btn-danger !min-h-[34px] !text-xs" disabled={uploading} onClick={applyUploadedFile}>
++                <Icon name="refresh" size={14} />
++                <span>{uploading ? t('backups.restoring') : t('backups.uploadConfirm')}</span>
++              </button>
++              <button type="button" className="btn-base btn-secondary !min-h-[34px] !text-xs" disabled={uploading} onClick={() => setPendingFile(null)}>
++                {t('common.cancel')}
++              </button>
++            </div>
++          </div>
++        )}
++
++        {feedback && (
++          <Banner kind={feedback.kind} icon={feedback.kind === 'info' ? 'check' : 'alert'}>
++            {feedback.text}
++          </Banner>
++        )}
++
++        <div className="border-t border-[var(--border)] pt-4">
++          {loading && snapshots.length === 0 ? (
++            <p className="text-sm text-[var(--text-3)]">{t('common.loading')}</p>
++          ) : snapshots.length === 0 ? (
++            <p className="text-sm text-[var(--text-3)]">{t('backups.none')}</p>
++          ) : (
++            <div className="divide-y divide-[var(--border)]">
++              {snapshots.map((snap) => {
++                const isPreRestore = snap.kind === 'pre-restore';
++                const confirmingRestore = confirmRestoreId === snap.id;
++                const confirmingDelete = confirmDeleteId === snap.id;
++                const isRestoring = restoringId === snap.id;
++                return (
++                  <div key={snap.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
++                    <div className="min-w-0 space-y-1">
++                      <div className="flex flex-wrap items-center gap-2.5">
++                        <span className="font-semibold text-sm text-[var(--text)]">{snap.label}</span>
++                        <StatusText tone={isPreRestore ? 'watch' : 'info'}>
++                          {t(isPreRestore ? 'backups.kind.preRestore' : 'backups.kind.manual')}
++                        </StatusText>
++                      </div>
++                      <div className="text-xs text-[var(--text-3)] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
++                        <span className="mono">{formatDateTime(locale, new Date(snap.createdAt).toISOString())}</span>
++                        <span aria-hidden="true">·</span>
++                        <span>
++                          {t('backups.counts', {
++                            reports: snap.counts.reports,
++                            passports: snap.counts.passports,
++                            users: snap.counts.users,
++                            orders: snap.counts.orders,
++                          })}
++                        </span>
++                        <span aria-hidden="true">·</span>
++                        <span className="mono">{formatBytes(snap.dbSizeBytes || snap.sizeBytes)}</span>
++                      </div>
++                    </div>
++
++                    <div className="flex flex-wrap items-center gap-2 shrink-0">
++                      <a
++                        href={adminApi.downloadBackupUrl(snap.id, 'zip')}
++                        className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs mono"
++                        download
++                      >
++                        <Icon name="download" size={13} />
++                        {t('backups.zipShort')}
++                      </a>
++                      <a
++                        href={adminApi.downloadBackupUrl(snap.id, 'db')}
++                        className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs mono"
++                        download
++                      >
++                        <Icon name="download" size={13} />
++                        {t('backups.dbShort')}
++                      </a>
++
++                      {confirmingRestore ? (
++                        <>
++                          <button
++                            type="button"
++                            className="btn-base btn-primary !min-h-[34px] !px-2.5 text-xs"
++                            disabled={isRestoring}
++                            onClick={() => void restoreById(snap.id)}
++                          >
++                            {isRestoring ? t('backups.restoring') : t('backups.restoreConfirm')}
++                          </button>
++                          <button
++                            type="button"
++                            className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
++                            onClick={() => setConfirmRestoreId(null)}
++                          >
++                            {t('common.cancel')}
++                          </button>
++                        </>
++                      ) : (
++                        <button
++                          type="button"
++                          className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
++                          disabled={restoringId !== null}
++                          onClick={() => {
++                            setConfirmDeleteId(null);
++                            setConfirmRestoreId(snap.id);
++                          }}
++                        >
++                          <Icon name="refresh" size={13} />
++                          <span>{isRestoring ? t('backups.restoring') : t('backups.restore')}</span>
++                        </button>
++                      )}
++
++                      {confirmingDelete ? (
++                        <>
++                          <button
++                            type="button"
++                            className="btn-base btn-danger !min-h-[34px] !px-2.5 text-xs"
++                            onClick={() => void removeSnapshot(snap.id)}
++                          >
++                            {t('backups.deleteConfirm')}
++                          </button>
++                          <button
++                            type="button"
++                            className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
++                            onClick={() => setConfirmDeleteId(null)}
++                          >
++                            {t('common.cancel')}
++                          </button>
++                        </>
++                      ) : (
++                        <button
++                          type="button"
++                          className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
++                          title={t('backups.delete')}
++                          aria-label={t('backups.delete')}
++                          onClick={() => {
++                            setConfirmRestoreId(null);
++                            setConfirmDeleteId(snap.id);
++                          }}
++                        >
++                          <Icon name="trash" size={14} />
++                        </button>
++                      )}
++                    </div>
++                  </div>
++                );
++              })}
++            </div>
++          )}
++        </div>
++      </div>
++    </Card>
++  );
++}
++
+ function bytesToBase64(bytes: Uint8Array): string {
+   const chunk = 0x8000;
+   let binary = '';
+diff --git a/web-soh/src/client/account/AccountPage.tsx b/web-soh/src/client/account/AccountPage.tsx
+index 1085399..9e131a2 100644
+--- a/web-soh/src/client/account/AccountPage.tsx
++++ b/web-soh/src/client/account/AccountPage.tsx
+@@ -1,7 +1,9 @@
+ import { useCallback, useEffect, useState, type FormEvent } from 'react';
+ import { ApiError } from '../api';
+ import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
++import { formatMoney, type Order, type OrderItem, type OrderStatus } from '../../shared/shop';
+ import {
++  cancelMyOrder,
+   changePassword,
+   closeAccount,
+   createPassport,
+@@ -11,9 +13,11 @@ import {
+   myPassports,
+   myReportPdfUrl,
+   myReports,
++  myShopOrders,
+   resendVerification,
+   signOutAccount,
+   signOutEverywhere,
++  updateMyOrder,
+   updatePassport,
+   updateProfile,
+   verifyEmail,
+@@ -29,7 +33,7 @@ import { CarHistory } from './CarHistory';
+ import { Banner, Card, Icon, StatusText } from '../components/ui';
+ import { messageFor, SignIn, type SignInMode } from './SignIn';
+ 
+-type Tab = 'cars' | 'passports' | 'settings';
++type Tab = 'cars' | 'passports' | 'orders' | 'settings';
+ 
+ const carName = (car: { make: string | null; model: string | null; year: number | null }, fallback: string): string =>
+   [car.make, car.model, car.year].filter(Boolean).join(' ') || fallback;
+@@ -38,10 +42,14 @@ export function AccountPage({
+   session,
+   onUser,
+   onNavigate,
++  onReorder,
++  onOrdersChanged,
+ }: {
+   session: SessionInfo;
+   onUser(user: AccountUser | null): void;
+   onNavigate(path: string): void;
++  onReorder?(items: OrderItem[]): void;
++  onOrdersChanged?(): void;
+ }) {
+   const { t, locale } = usePreferences();
+   const params = new URLSearchParams(window.location.search);
+@@ -49,21 +57,30 @@ export function AccountPage({
+   const [mode, setMode] = useState<SignInMode>(resetToken ? 'reset' : 'signIn');
+   const [tab, setTab] = useState<Tab>(() => {
+     const wanted = params.get('tab');
++    if (wanted === 'orders' && session.shopEnabled !== false) return 'orders';
+     return wanted === 'passports' || wanted === 'settings' ? wanted : 'cars';
+   });
+   const [cars, setCars] = useState<CarRow[]>([]);
+   const [reports, setReports] = useState<ReportRow[]>([]);
+   const [passports, setPassports] = useState<Passport[]>([]);
++  const [orders, setOrders] = useState<Order[]>([]);
+   const [notice, setNotice] = useState<MessageKey | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   const user = session.user;
+ 
+   const reload = useCallback(async () => {
+-    const [carList, reportList, passportList] = await Promise.all([myCars(), myReports(), myPassports()]);
++    const shopActive = session.shopEnabled !== false;
++    const [carList, reportList, passportList, orderList] = await Promise.all([
++      myCars(),
++      myReports(),
++      myPassports(),
++      shopActive ? myShopOrders().catch(() => ({ items: [] as Order[] })) : Promise.resolve({ items: [] as Order[] }),
++    ]);
+     setCars(carList.items);
+     setReports(reportList.items);
+     setPassports(passportList.items);
+-  }, []);
++    setOrders(orderList.items);
++  }, [session.shopEnabled]);
+ 
+   useEffect(() => {
+     if (!user) return;
+@@ -131,9 +148,12 @@ export function AccountPage({
+     );
+   }
+ 
+-  const tabs: Array<{ id: Tab; key: MessageKey; icon: 'car' | 'copy' | 'gear' }> = [
++  const showOrdersTab = session.shopEnabled !== false && (orders.length > 0 || tab === 'orders');
++
++  const tabs: Array<{ id: Tab; key: MessageKey; icon: 'car' | 'copy' | 'bag' | 'gear'; count?: number }> = [
+     { id: 'cars', key: 'account.cars', icon: 'car' },
+     { id: 'passports', key: 'passport.shared', icon: 'copy' },
++    ...(showOrdersTab ? [{ id: 'orders' as const, key: 'account.orders' as const, icon: 'bag' as const, count: orders.length }] : []),
+     { id: 'settings', key: 'account.settings', icon: 'gear' },
+   ];
+ 
+@@ -207,7 +227,10 @@ export function AccountPage({
+             }`}
+           >
+             <Icon name={item.icon} size={15} />
+-            {t(item.key)}
++            <span>{t(item.key)}</span>
++            {item.count !== undefined && item.count > 0 && (
++              <span className="mono text-[11px] font-semibold text-[var(--text-3)] tabular-nums">({item.count})</span>
++            )}
+           </button>
+         ))}
+       </div>
+@@ -260,6 +283,18 @@ export function AccountPage({
+         />
+       )}
+ 
++      {tab === 'orders' && (
++        <OrdersTab
++          orders={orders}
++          onNavigate={onNavigate}
++          onReorder={onReorder}
++          onOrderChanged={async (updated) => {
++            setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
++            onOrdersChanged?.();
++          }}
++        />
++      )}
++
+       {tab === 'settings' && (
+         <SettingsTab
+           user={user}
+@@ -797,3 +832,351 @@ function SettingsTab({
+     </div>
+   );
+ }
++
++const ORDER_STATUS_TONE: Record<OrderStatus, 'good' | 'watch' | 'bad' | 'info' | 'unknown'> = {
++  pending: 'watch',
++  confirmed: 'info',
++  shipped: 'good',
++  cancelled: 'bad',
++};
++
++const ORDER_STEPS: Array<'pending' | 'confirmed' | 'shipped'> = ['pending', 'confirmed', 'shipped'];
++
++function OrdersTab({
++  orders,
++  onNavigate,
++  onReorder,
++  onOrderChanged,
++}: {
++  orders: Order[];
++  onNavigate(path: string): void;
++  onReorder?(items: OrderItem[]): void;
++  onOrderChanged(order: Order): Promise<void> | void;
++}) {
++  const { t, locale } = usePreferences();
++  const [editingId, setEditingId] = useState<string | null>(null);
++  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
++  const [busyId, setBusyId] = useState<string | null>(null);
++  const [feedback, setFeedback] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
++
++  const [phone, setPhone] = useState('');
++  const [address, setAddress] = useState('');
++  const [city, setCity] = useState('');
++  const [postalCode, setPostalCode] = useState('');
++  const [notes, setNotes] = useState('');
++
++  if (orders.length === 0) {
++    return (
++      <Card title={t('shop.myOrders')} icon="bag">
++        <div className="space-y-4">
++          <p className="text-sm text-[var(--text-2)]">{t('shop.noOrders')}</p>
++          <button type="button" className="btn-base btn-ink" onClick={() => onNavigate('/shop')}>
++            <Icon name="bag" size={15} />
++            <span>{t('shop.browse')}</span>
++          </button>
++        </div>
++      </Card>
++    );
++  }
++
++  const activeCount = orders.filter((o) => o.status === 'pending' || o.status === 'confirmed').length;
++
++  const beginEdit = (order: Order) => {
++    setConfirmCancelId(null);
++    setFeedback(null);
++    setEditingId(order.id);
++    setPhone(order.customerPhone);
++    setAddress(order.shippingAddress);
++    setCity(order.shippingCity);
++    setPostalCode(order.postalCode);
++    setNotes(order.notes ?? '');
++  };
++
++  const saveEdit = async (event: FormEvent, orderId: string) => {
++    event.preventDefault();
++    setBusyId(orderId);
++    setFeedback(null);
++    try {
++      const res = await updateMyOrder(orderId, {
++        customerPhone: phone.trim(),
++        shippingAddress: address.trim(),
++        shippingCity: city.trim(),
++        postalCode: postalCode.trim(),
++        notes: notes.trim() || null,
++      });
++      await onOrderChanged(res.order);
++      setEditingId(null);
++      setFeedback({ kind: 'info', text: t('shop.deliveryUpdated') });
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: (e as Error).message });
++    } finally {
++      setBusyId(null);
++    }
++  };
++
++  const cancelOrder = async (orderId: string) => {
++    setBusyId(orderId);
++    setConfirmCancelId(null);
++    setFeedback(null);
++    try {
++      const res = await cancelMyOrder(orderId);
++      await onOrderChanged(res.order);
++      setEditingId(null);
++      setFeedback({ kind: 'info', text: t('shop.orderCancelled') });
++    } catch (e) {
++      setFeedback({ kind: 'bad', text: (e as Error).message });
++    } finally {
++      setBusyId(null);
++    }
++  };
++
++  return (
++    <div className="space-y-5">
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <p className="text-sm text-[var(--text-2)]">{t('shop.ordersSubtitle')}</p>
++        {activeCount > 0 && (
++          <span className="mono text-xs font-semibold text-[var(--accent)] tabular-nums">
++            {t('shop.activeOrdersCount', { n: activeCount })}
++          </span>
++        )}
++      </div>
++
++      {feedback && (
++        <Banner kind={feedback.kind} icon={feedback.kind === 'info' ? 'check' : 'alert'}>
++          {feedback.text}
++        </Banner>
++      )}
++
++      {orders.map((order) => {
++        const isEditing = editingId === order.id;
++        const isConfirmCancel = confirmCancelId === order.id;
++        const isBusy = busyId === order.id;
++        const stepIdx = order.status === 'shipped' ? 2 : order.status === 'confirmed' ? 1 : order.status === 'pending' ? 0 : -1;
++
++        return (
++          <Card
++            key={order.id}
++            title={order.orderNumber}
++            subtitle={formatDateTime(locale, new Date(order.createdAt).toISOString())}
++            icon="package"
++            actions={
++              <div className="flex items-center gap-3">
++                <span className="mono text-sm sm:text-base font-bold text-[var(--text)] tabular-nums">
++                  {formatMoney(order.totalCents, order.currency, locale)}
++                </span>
++                <StatusText tone={ORDER_STATUS_TONE[order.status]}>{t(`shop.status.${order.status}` as MessageKey)}</StatusText>
++              </div>
++            }
++          >
++            <div className="space-y-4">
++              {order.status !== 'cancelled' && (
++                <ol className="grid grid-cols-3 gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-1.5">
++                  {ORDER_STEPS.map((st, idx) => {
++                    const reached = idx <= stepIdx;
++                    const current = idx === stepIdx;
++                    return (
++                      <li
++                        key={st}
++                        className={`flex items-center justify-center gap-1.5 rounded-[5px] px-2 py-1.5 text-xs font-semibold transition-colors ${
++                          current
++                            ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-xs'
++                            : reached
++                              ? 'text-[var(--good)]'
++                              : 'text-[var(--text-3)]'
++                        }`}
++                      >
++                        <Icon name={reached && !current ? 'check' : current && st === 'shipped' ? 'check' : 'package'} size={13} />
++                        <span className="truncate">{t(`shop.orderStep.${st}` as MessageKey)}</span>
++                      </li>
++                    );
++                  })}
++                </ol>
++              )}
++
++              <ul className="divide-y divide-[var(--border)] text-sm">
++                {order.items.map((item) => (
++                  <li key={`${order.id}-${item.productId}`} className="py-2 flex items-center justify-between gap-2">
++                    <span className="text-[var(--text)]">
++                      {item.title}{' '}
++                      <span className="mono text-xs text-[var(--text-3)] tabular-nums">
++                        × {item.quantity} ({formatMoney(item.unitPriceCents, order.currency, locale)})
++                      </span>
++                    </span>
++                    <span className="mono font-semibold text-[var(--text)] tabular-nums">
++                      {formatMoney(item.lineTotalCents, order.currency, locale)}
++                    </span>
++                  </li>
++                ))}
++              </ul>
++
++              {isEditing ? (
++                <form className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-4 space-y-3" onSubmit={(e) => void saveEdit(e, order.id)}>
++                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
++                    <div className="space-y-1">
++                      <label htmlFor={`ord-phone-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
++                        {t('shop.customerPhone')}
++                      </label>
++                      <input
++                        id={`ord-phone-${order.id}`}
++                        className="input-control"
++                        value={phone}
++                        onChange={(e) => setPhone(e.target.value)}
++                        required
++                        minLength={5}
++                        maxLength={40}
++                      />
++                    </div>
++                    <div className="space-y-1">
++                      <label htmlFor={`ord-zip-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
++                        {t('shop.postalCode')}
++                      </label>
++                      <input
++                        id={`ord-zip-${order.id}`}
++                        className="input-control mono"
++                        value={postalCode}
++                        onChange={(e) => setPostalCode(e.target.value)}
++                        required
++                        minLength={2}
++                        maxLength={24}
++                      />
++                    </div>
++                  </div>
++                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
++                    <div className="space-y-1">
++                      <label htmlFor={`ord-addr-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
++                        {t('shop.shippingAddress')}
++                      </label>
++                      <input
++                        id={`ord-addr-${order.id}`}
++                        className="input-control"
++                        value={address}
++                        onChange={(e) => setAddress(e.target.value)}
++                        required
++                        minLength={4}
++                        maxLength={240}
++                      />
++                    </div>
++                    <div className="space-y-1">
++                      <label htmlFor={`ord-city-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
++                        {t('shop.shippingCity')}
++                      </label>
++                      <input
++                        id={`ord-city-${order.id}`}
++                        className="input-control"
++                        value={city}
++                        onChange={(e) => setCity(e.target.value)}
++                        required
++                        minLength={2}
++                        maxLength={100}
++                      />
++                    </div>
++                  </div>
++                  <div className="space-y-1">
++                    <label htmlFor={`ord-notes-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
++                      {t('shop.notes')}
++                    </label>
++                    <textarea
++                      id={`ord-notes-${order.id}`}
++                      rows={2}
++                      className="input-control"
++                      value={notes}
++                      onChange={(e) => setNotes(e.target.value)}
++                      maxLength={500}
++                    />
++                  </div>
++                  <div className="flex flex-wrap gap-2 pt-1">
++                    <button type="submit" className="btn-base btn-primary !min-h-[36px] !text-xs" disabled={isBusy}>
++                      <Icon name="check" size={14} />
++                      {t('shop.saveDelivery')}
++                    </button>
++                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !text-xs" disabled={isBusy} onClick={() => setEditingId(null)}>
++                      {t('common.cancel')}
++                    </button>
++                  </div>
++                </form>
++              ) : (
++                <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs text-[var(--text-2)] flex flex-wrap items-center justify-between gap-2">
++                  <div>
++                    <span className="font-semibold text-[var(--text)]">{t('shop.shippingTo')}:</span>{' '}
++                    {order.shippingAddress}, {order.shippingCity} ({order.postalCode}) · {order.customerPhone}
++                    {order.notes ? ` · ${order.notes}` : ''}
++                  </div>
++                  <span>{t(`shop.payment.${order.paymentMethod}` as MessageKey)}</span>
++                </div>
++              )}
++
++              {order.status === 'confirmed' && (
++                <p className="text-xs text-[var(--text-3)]">{t('shop.confirmedLockedHint')}</p>
++              )}
++              {order.status === 'shipped' && (
++                <p className="text-xs text-[var(--text-3)]">{t('shop.shippedLockedHint')}</p>
++              )}
++
++              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
++                {order.status === 'pending' && !isEditing && (
++                  <button
++                    type="button"
++                    className="btn-base btn-secondary !min-h-[36px] !text-xs"
++                    disabled={isBusy}
++                    onClick={() => beginEdit(order)}
++                  >
++                    <Icon name="pencil" size={14} />
++                    <span>{t('shop.editDelivery')}</span>
++                  </button>
++                )}
++
++                {(order.status === 'pending' || order.status === 'confirmed') && (
++                  isConfirmCancel ? (
++                    <>
++                      <button
++                        type="button"
++                        className="btn-base btn-danger !min-h-[36px] !text-xs"
++                        disabled={isBusy}
++                        onClick={() => void cancelOrder(order.id)}
++                      >
++                        <Icon name="close" size={14} />
++                        <span>{t('shop.cancelOrderConfirm')}</span>
++                      </button>
++                      <button
++                        type="button"
++                        className="btn-base btn-secondary !min-h-[36px] !text-xs"
++                        disabled={isBusy}
++                        onClick={() => setConfirmCancelId(null)}
++                      >
++                        {t('shop.keepOrder')}
++                      </button>
++                    </>
++                  ) : (
++                    <button
++                      type="button"
++                      className="btn-base btn-danger !min-h-[36px] !text-xs"
++                      disabled={isBusy}
++                      onClick={() => {
++                        setEditingId(null);
++                        setConfirmCancelId(order.id);
++                      }}
++                    >
++                      <Icon name="close" size={14} />
++                      <span>{t('shop.cancelOrder')}</span>
++                    </button>
++                  )
++                )}
++
++                {(order.status === 'shipped' || order.status === 'cancelled') && onReorder && (
++                  <button
++                    type="button"
++                    className="btn-base btn-secondary !min-h-[36px] !text-xs"
++                    onClick={() => onReorder(order.items)}
++                  >
++                    <Icon name="bag" size={14} />
++                    <span>{t('shop.orderAgain')}</span>
++                  </button>
++                )}
++              </div>
++            </div>
++          </Card>
++        );
++      })}
++    </div>
++  );
++}
+diff --git a/web-soh/src/client/api.ts b/web-soh/src/client/api.ts
+index adb1aea..e764d00 100644
+--- a/web-soh/src/client/api.ts
++++ b/web-soh/src/client/api.ts
+@@ -273,3 +273,10 @@ export const createShopOrder = (input: {
+ }) => call<{ order: Order }>('POST', '/api/shop/orders', input);
+ 
+ export const myShopOrders = () => call<{ items: Order[] }>('GET', '/api/shop/my-orders');
++
++export const updateMyOrder = (
++  id: string,
++  patch: { customerPhone: string; shippingAddress: string; shippingCity: string; postalCode: string; notes?: string | null },
++) => call<{ order: Order }>('PATCH', `/api/shop/my-orders/${encodeURIComponent(id)}`, patch);
++
++export const cancelMyOrder = (id: string) => call<{ order: Order }>('POST', `/api/shop/my-orders/${encodeURIComponent(id)}/cancel`);
+diff --git a/web-soh/src/client/app/App.tsx b/web-soh/src/client/app/App.tsx
+index 65f89df..c48d6f5 100644
+--- a/web-soh/src/client/app/App.tsx
++++ b/web-soh/src/client/app/App.tsx
+@@ -1,7 +1,7 @@
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import type { MessageKey } from '../../shared/i18n';
+ import type { ProfileId } from '../../shared/profiles';
+-import type { Order, Product } from '../../shared/shop';
++import type { Order, OrderItem, Product } from '../../shared/shop';
+ import { getSession, listShopProducts, logout, signOutAccount, type AccountUser, type SessionInfo } from '../api';
+ import { AccountPage } from '../account/AccountPage';
+ import { Header } from '../components/Header';
+@@ -215,6 +215,18 @@ export function App() {
+     </footer>
+   );
+ 
++  const reorderItems = (items: OrderItem[]) => {
++    if (!shopEnabled) return;
++    const byId = new Map(products.map((p) => [p.id, p]));
++    for (const item of items) {
++      const product = byId.get(item.productId);
++      if (product && product.active && product.stock > 0) {
++        cart.addItem(product, item.quantity);
++      }
++    }
++    setCartOpen(true);
++  };
++
+   const cartDrawer = shopEnabled ? (
+     <CartDrawer
+       open={cartOpen}
+@@ -229,6 +241,14 @@ export function App() {
+         setLastOrder(order);
+         reloadProducts();
+       }}
++      onOpenOrders={
++        session.user && session.accounts.enabled
++          ? () => {
++              setCartOpen(false);
++              go('/account?tab=orders');
++            }
++          : undefined
++      }
+     />
+   ) : null;
+ 
+@@ -304,7 +324,13 @@ export function App() {
+         <Header company={session.company} onLogout={signOut} nav={nav} />
+         {maintenance}
+         <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
+-          <AccountPage session={session} onUser={onUser} onNavigate={go} />
++          <AccountPage
++            session={session}
++            onUser={onUser}
++            onNavigate={go}
++            onReorder={shopEnabled ? reorderItems : undefined}
++            onOrdersChanged={() => reloadProducts()}
++          />
+         </main>
+         {footer}
+         {cartDrawer}
+diff --git a/web-soh/src/client/components/CookieBanner.tsx b/web-soh/src/client/components/CookieBanner.tsx
+index 049896c..07a26d2 100644
+--- a/web-soh/src/client/components/CookieBanner.tsx
++++ b/web-soh/src/client/components/CookieBanner.tsx
+@@ -23,7 +23,7 @@ export function CookieBanner() {
+   return (
+     <aside
+       aria-label={t('cookie.title')}
+-      className="fixed bottom-0 left-0 right-0 z-50 p-4 sm:p-5 bg-[var(--surface)] border-t border-[var(--border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 animate-slide-up"
++      className="fixed bottom-0 left-0 right-0 z-40 p-4 sm:p-5 bg-[var(--surface)] border-t border-[var(--border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 animate-slide-up"
+     >
+       <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+         <div className="flex items-start gap-3 min-w-0">
+diff --git a/web-soh/src/client/components/Header.tsx b/web-soh/src/client/components/Header.tsx
+index e981ce5..0ca5fff 100644
+--- a/web-soh/src/client/components/Header.tsx
++++ b/web-soh/src/client/components/Header.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useRef, useState } from 'react';
++import { createPortal } from 'react-dom';
+ import { PROFILES, type ProfileId } from '../../shared/profiles';
+ import type { Locale } from '../../shared/report';
+ import { usePreferences, type ThemePreference } from '../app/preferences';
+@@ -139,6 +140,7 @@ export function Header({
+ }) {
+   const { t, theme, setTheme, locale, setLocale, branding } = usePreferences();
+   const [mobileOpen, setMobileOpen] = useState(false);
++  const [mobileVehiclesOpen, setMobileVehiclesOpen] = useState(false);
+   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+   const navAreaRef = useRef<HTMLDivElement>(null);
+ 
+@@ -149,7 +151,10 @@ export function Header({
+       }
+     };
+     const onKey = (event: KeyboardEvent) => {
+-      if (event.key === 'Escape') setOpenMenu(null);
++      if (event.key === 'Escape') {
++        setOpenMenu(null);
++        setMobileOpen(false);
++      }
+     };
+     document.addEventListener('mousedown', onOutside);
+     document.addEventListener('keydown', onKey);
+@@ -159,6 +164,15 @@ export function Header({
+     };
+   }, []);
+ 
++  useEffect(() => {
++    if (!mobileOpen) return;
++    const prevOverflow = document.body.style.overflow;
++    document.body.style.overflow = 'hidden';
++    return () => {
++      document.body.style.overflow = prevOverflow;
++    };
++  }, [mobileOpen]);
++
+   const navigate = (target: string) => {
+     setMobileOpen(false);
+     setOpenMenu(null);
+@@ -170,6 +184,245 @@ export function Header({
+   const shopEnabled = nav?.shopEnabled !== false;
+   const showAccountDropdown = Boolean(nav?.accounts || onLogout);
+ 
++  const mobileDrawer =
++    mobileOpen && typeof document !== 'undefined'
++      ? createPortal(
++          <div
++            className="fixed inset-0 z-[80] flex xl:hidden"
++            role="dialog"
++            aria-modal="true"
++            aria-label={t('common.menu')}
++          >
++            <div
++              className="fixed inset-0 bg-black/50 backdrop-blur-[2px] transition-opacity"
++              onClick={() => setMobileOpen(false)}
++              aria-hidden="true"
++            />
++            <div className="relative z-10 ml-auto flex h-full w-full max-w-xs flex-col bg-[var(--surface)] border-l border-[var(--border)] p-5 shadow-2xl space-y-5 overflow-y-auto">
++              <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
++                <div className="flex items-center gap-2 min-w-0">
++                  <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
++                  <span className="font-[var(--font-display)] text-base font-bold text-[var(--text)] truncate">{siteTitle}</span>
++                </div>
++                <button
++                  type="button"
++                  onClick={() => setMobileOpen(false)}
++                  aria-label={t('common.close')}
++                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
++                >
++                  <Icon name="close" size={18} />
++                </button>
++              </div>
++
++              <div className="space-y-1.5">
++                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
++                  {t('nav.scanner')}
++                </div>
++                <button
++                  type="button"
++                  onClick={() => navigate('/')}
++                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
++                    nav?.path === '/' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
++                  }`}
++                >
++                  <span>{t('nav.scanner')}</span>
++                  <Icon name="arrowRight" size={15} />
++                </button>
++
++                <button
++                  type="button"
++                  aria-expanded={mobileVehiclesOpen}
++                  onClick={() => setMobileVehiclesOpen((v) => !v)}
++                  className="w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] transition-colors"
++                >
++                  <span>{t('nav.vehicles')}</span>
++                  <Icon name="chevronDown" size={15} className={`transition-transform duration-150 ${mobileVehiclesOpen ? 'rotate-180' : ''}`} />
++                </button>
++                {mobileVehiclesOpen && (
++                  <div className="pl-2 space-y-1 border-l border-[var(--border)] ml-3">
++                    <button
++                      type="button"
++                      onClick={() => {
++                        nav?.onSelectProfile?.('auto');
++                        navigate('/');
++                      }}
++                      className="w-full text-left rounded-[6px] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)]"
++                    >
++                      {t('prepare.vehicle.auto')}
++                    </button>
++                    {PROFILES.map((p) => (
++                      <button
++                        key={p.id}
++                        type="button"
++                        onClick={() => {
++                          nav?.onSelectProfile?.(p.id);
++                          navigate('/');
++                        }}
++                        className="w-full text-left rounded-[6px] px-3 py-1.5 text-xs text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
++                      >
++                        <span className="font-semibold text-[var(--text)]">{p.make === 'Any' ? p.name : p.make}</span>
++                        {p.years ? ` · ${p.years}` : ''}
++                      </button>
++                    ))}
++                  </div>
++                )}
++
++                <button
++                  type="button"
++                  onClick={() => navigate('/how-it-works')}
++                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
++                    nav?.path === '/how-it-works' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
++                  }`}
++                >
++                  <span>{t('hero.howItWorks')}</span>
++                  <Icon name="arrowRight" size={15} />
++                </button>
++
++                {nav?.onStartDemo && (
++                  <button
++                    type="button"
++                    onClick={() => {
++                      setMobileOpen(false);
++                      nav.onStartDemo?.();
++                    }}
++                    className="btn-base btn-ink w-full mt-2"
++                  >
++                    <span>{t('hero.tryDemo')}</span>
++                    <Icon name="arrowRight" size={15} />
++                  </button>
++                )}
++              </div>
++
++              {shopEnabled && nav && (
++                <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
++                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
++                    {t('nav.shop')}
++                  </div>
++                  <button
++                    type="button"
++                    onClick={() => navigate('/shop')}
++                    className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
++                      nav.path === '/shop' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
++                    }`}
++                  >
++                    <span className="flex items-center gap-2.5">
++                      <Icon name="package" size={16} className="text-[var(--text-2)]" />
++                      <span>{t('shop.browse')}</span>
++                    </span>
++                    <Icon name="arrowRight" size={15} />
++                  </button>
++                  {nav.onOpenCart && (
++                    <button
++                      type="button"
++                      onClick={() => {
++                        setMobileOpen(false);
++                        nav.onOpenCart?.();
++                      }}
++                      className="w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] transition-colors"
++                    >
++                      <span className="flex items-center gap-2.5">
++                        <Icon name="bag" size={16} className="text-[var(--text-2)]" />
++                        <span>{t('shop.openBag')}</span>
++                      </span>
++                      {cartCount > 0 && (
++                        <span className="mono inline-flex h-5 min-w-[20px] items-center justify-center rounded-[4px] bg-[var(--accent)] px-1 text-xs font-bold text-[var(--accent-fg)]">
++                          {cartCount}
++                        </span>
++                      )}
++                    </button>
++                  )}
++                </div>
++              )}
++
++              {showAccountDropdown && (
++                <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
++                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
++                    {t('nav.account')}
++                  </div>
++                  {nav?.accountLabel && (
++                    <div className="px-3 text-xs text-[var(--text-3)] truncate">{nav.accountLabel}</div>
++                  )}
++                  {nav?.accounts && (
++                    <button
++                      type="button"
++                      onClick={() => navigate('/account')}
++                      className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
++                        nav.path === '/account' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
++                      }`}
++                    >
++                      <span className="flex items-center gap-2.5">
++                        <Icon name="user" size={16} className="text-[var(--text-2)]" />
++                        <span>{nav.signedIn ? t('nav.account') : t('account.signIn')}</span>
++                      </span>
++                      <Icon name="arrowRight" size={15} />
++                    </button>
++                  )}
++                  {onLogout && (
++                    <button
++                      type="button"
++                      onClick={() => {
++                        setMobileOpen(false);
++                        onLogout();
++                      }}
++                      className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2.5 text-sm font-semibold text-[var(--bad)] hover:bg-[var(--bad-soft)] text-left transition-colors"
++                    >
++                      <Icon name="logout" size={16} />
++                      <span>{t('auth.logout')}</span>
++                    </button>
++                  )}
++                </div>
++              )}
++
++              <div className="space-y-3 pt-2 border-t border-[var(--border)]">
++                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
++                  {t('nav.preferences')}
++                </div>
++                <div className="flex items-center justify-between gap-3">
++                  <span className="text-xs font-medium text-[var(--text-2)]">{t('common.language')}</span>
++                  <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
++                    {HEADER_LOCALES.map((item) => (
++                      <button
++                        key={item.id}
++                        type="button"
++                        aria-pressed={locale === item.id}
++                        onClick={() => setLocale(item.id)}
++                        className={`px-3 py-1 text-xs font-semibold rounded-[4px] ${
++                          locale === item.id ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs' : 'text-[var(--text-2)]'
++                        }`}
++                      >
++                        {item.label}
++                      </button>
++                    ))}
++                  </div>
++                </div>
++
++                <div className="flex items-center justify-between gap-3">
++                  <span className="text-xs font-medium text-[var(--text-2)]">{t('common.theme')}</span>
++                  <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
++                    {HEADER_THEMES.map((item) => (
++                      <button
++                        key={item.id}
++                        type="button"
++                        aria-pressed={theme === item.id}
++                        onClick={() => setTheme(item.id)}
++                        title={t(item.key)}
++                        className={`inline-flex h-8 w-9 items-center justify-center rounded-[4px] ${
++                          theme === item.id ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs' : 'text-[var(--text-2)]'
++                        }`}
++                      >
++                        <Icon name={item.icon} size={15} />
++                        <span className="sr-only">{t(item.key)}</span>
++                      </button>
++                    ))}
++                  </div>
++                </div>
++              </div>
++            </div>
++          </div>,
++          document.body,
++        )
++      : null;
++
+   return (
+     <header className="sticky top-0 z-30" ref={navAreaRef}>
+       {company ? (
+@@ -184,27 +437,27 @@ export function Header({
+         <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:border-x lg:border-[var(--border)]">
+           <span
+             aria-hidden="true"
+-            className="hidden lg:block absolute -bottom-[3.5px] -left-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
++            className="hidden xl:block absolute -bottom-[3.5px] -left-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
+           />
+           <span
+             aria-hidden="true"
+-            className="hidden lg:block absolute -bottom-[3.5px] -right-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
++            className="hidden xl:block absolute -bottom-[3.5px] -right-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
+           />
+ 
+-          {/* Zone 1 & 2: Brand + Inline Nav (Scanner, Vehicles dropdown, How it works?) */}
+-          <div className="flex items-center gap-6 min-w-0">
++          {/* Zone 1 & 2: Brand + Inline Nav (Desktop >= 1280px so items never squeeze or collide) */}
++          <div className="flex items-center gap-6 min-w-0 flex-1">
+             <button
+               type="button"
+               onClick={() => navigate('/')}
+-              className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
++              className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 min-w-0 max-w-[230px]"
+             >
+               <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
+-              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)] whitespace-nowrap shrink-0">
++              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)] truncate">
+                 {siteTitle}
+               </span>
+             </button>
+ 
+-            <nav className="hidden lg:flex items-center gap-5" aria-label={t('nav.scanner')}>
++            <nav className="hidden xl:flex items-center gap-5 shrink-0" aria-label={t('nav.scanner')}>
+               <button
+                 type="button"
+                 onClick={() => navigate('/')}
+@@ -276,8 +529,8 @@ export function Header({
+             </nav>
+           </div>
+ 
+-          {/* Zone 3: Grouped Shop+Bag Dropdown + Grouped Adjust Dropdown + Grouped Account/Sign-out Dropdown */}
+-          <div className="hidden md:flex items-center gap-2 shrink-0">
++          {/* Zone 3: Grouped Shop+Bag Dropdown + Grouped Adjust Dropdown + Grouped Account/Sign-out Dropdown (Desktop >= 1280px) */}
++          <div className="hidden xl:flex items-center gap-2 shrink-0">
+             {shopEnabled && nav && (
+               <div className="relative">
+                 <button
+@@ -331,10 +584,8 @@ export function Header({
+               </div>
+             )}
+ 
+-            {/* Grouped Adjust (Language & Theme) Dropdown */}
+             <PreferencesDropdown />
+ 
+-            {/* Grouped Account & Sign-out Dropdown */}
+             {showAccountDropdown && (
+               <div className="relative">
+                 <button
+@@ -410,8 +661,8 @@ export function Header({
+             )}
+           </div>
+ 
+-          {/* Mobile: Shop/Bag trigger (only if enabled) + Menu trigger */}
+-          <div className="md:hidden flex items-center gap-2 shrink-0">
++          {/* Mobile & Compact Desktop (< 1280px): Cart trigger + Menu trigger */}
++          <div className="xl:hidden flex items-center gap-2 shrink-0">
+             {shopEnabled && nav?.onOpenCart && (
+               <button
+                 type="button"
+@@ -437,181 +688,9 @@ export function Header({
+             </button>
+           </div>
+         </div>
+-
+-        {/* Mobile slide-over drawer overlay */}
+-        {mobileOpen && (
+-          <div className="fixed inset-0 z-50 flex md:hidden">
+-            <div
+-              className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity"
+-              onClick={() => setMobileOpen(false)}
+-            />
+-            <div className="relative ml-auto flex w-full max-w-xs flex-col bg-[var(--surface)] border-l border-[var(--border)] p-5 shadow-2xl space-y-6 overflow-y-auto">
+-              <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+-                <span className="font-[var(--font-display)] text-base font-bold text-[var(--text)]">{siteTitle}</span>
+-                <button
+-                  type="button"
+-                  onClick={() => setMobileOpen(false)}
+-                  aria-label={t('common.close')}
+-                  className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]"
+-                >
+-                  <Icon name="close" size={18} />
+-                </button>
+-              </div>
+-
+-              <div className="space-y-2">
+-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-35) text-[var(--text-3)]">
+-                  {t('nav.scanner')}
+-                </div>
+-                <button
+-                  type="button"
+-                  onClick={() => navigate('/')}
+-                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+-                    nav?.path === '/' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+-                  }`}
+-                >
+-                  <span>{t('nav.scanner')}</span>
+-                  <Icon name="arrowRight" size={15} />
+-                </button>
+-                <button
+-                  type="button"
+-                  onClick={() => navigate('/how-it-works')}
+-                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+-                    nav?.path === '/how-it-works' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+-                  }`}
+-                >
+-                  <span>{t('hero.howItWorks')}</span>
+-                  <Icon name="arrowRight" size={15} />
+-                </button>
+-              </div>
+-
+-              {shopEnabled && nav && (
+-                <div className="space-y-2">
+-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
+-                    {t('nav.shop')}
+-                  </div>
+-                  <button
+-                    type="button"
+-                    onClick={() => navigate('/shop')}
+-                    className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+-                      nav.path === '/shop' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+-                    }`}
+-                  >
+-                    <span className="flex items-center gap-2.5">
+-                      <Icon name="package" size={16} className="text-[var(--text-2)]" />
+-                      <span>{t('shop.browse')}</span>
+-                    </span>
+-                    <Icon name="arrowRight" size={15} />
+-                  </button>
+-                  {nav.onOpenCart && (
+-                    <button
+-                      type="button"
+-                      onClick={() => {
+-                        setMobileOpen(false);
+-                        nav.onOpenCart?.();
+-                      }}
+-                      className="w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] transition-colors"
+-                    >
+-                      <span className="flex items-center gap-2.5">
+-                        <Icon name="bag" size={16} className="text-[var(--text-2)]" />
+-                        <span>{t('shop.openBag')}</span>
+-                      </span>
+-                      {cartCount > 0 && (
+-                        <span className="mono inline-flex h-5 min-w-[20px] items-center justify-center rounded-[4px] bg-[var(--accent)] px-1 text-xs font-bold text-[var(--accent-fg)]">
+-                          {cartCount}
+-                        </span>
+-                      )}
+-                    </button>
+-                  )}
+-                </div>
+-              )}
+-
+-              {showAccountDropdown && (
+-                <div className="space-y-2">
+-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
+-                    {t('nav.account')}
+-                  </div>
+-                  {nav?.accountLabel && (
+-                    <div className="px-3 text-xs text-[var(--text-3)] truncate">{nav.accountLabel}</div>
+-                  )}
+-                  {nav?.accounts && (
+-                    <button
+-                      type="button"
+-                      onClick={() => navigate('/account')}
+-                      className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+-                        nav.path === '/account' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+-                      }`}
+-                    >
+-                      <span className="flex items-center gap-2.5">
+-                        <Icon name="user" size={16} className="text-[var(--text-2)]" />
+-                        <span>{nav.signedIn ? t('nav.account') : t('account.signIn')}</span>
+-                      </span>
+-                      <Icon name="arrowRight" size={15} />
+-                    </button>
+-                  )}
+-                  {onLogout && (
+-                    <button
+-                      type="button"
+-                      onClick={() => {
+-                        setMobileOpen(false);
+-                        onLogout();
+-                      }}
+-                      className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2.5 text-sm font-semibold text-[var(--bad)] hover:bg-[var(--bad-soft)] text-left transition-colors"
+-                    >
+-                      <Icon name="logout" size={16} />
+-                      <span>{t('auth.logout')}</span>
+-                    </button>
+-                  )}
+-                </div>
+-              )}
+-
+-              <div className="space-y-3 pt-2 border-t border-[var(--border)]">
+-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
+-                  {t('nav.preferences')}
+-                </div>
+-                <div className="flex items-center justify-between gap-3">
+-                  <span className="text-xs font-medium text-[var(--text-2)]">{t('common.language')}</span>
+-                  <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
+-                    {HEADER_LOCALES.map((item) => (
+-                      <button
+-                        key={item.id}
+-                        type="button"
+-                        aria-pressed={locale === item.id}
+-                        onClick={() => setLocale(item.id)}
+-                        className={`px-3 py-1 text-xs font-semibold rounded-[4px] ${
+-                          locale === item.id ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs' : 'text-[var(--text-2)]'
+-                        }`}
+-                      >
+-                        {item.label}
+-                      </button>
+-                    ))}
+-                  </div>
+-                </div>
+-
+-                <div className="flex items-center justify-between gap-3">
+-                  <span className="text-xs font-medium text-[var(--text-2)]">{t('common.theme')}</span>
+-                  <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
+-                    {HEADER_THEMES.map((item) => (
+-                      <button
+-                        key={item.id}
+-                        type="button"
+-                        aria-pressed={theme === item.id}
+-                        onClick={() => setTheme(item.id)}
+-                        title={t(item.key)}
+-                        className={`inline-flex h-8 w-9 items-center justify-center rounded-[4px] ${
+-                          theme === item.id ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs' : 'text-[var(--text-2)]'
+-                        }`}
+-                      >
+-                        <Icon name={item.icon} size={15} />
+-                        <span className="sr-only">{t(item.key)}</span>
+-                      </button>
+-                    ))}
+-                  </div>
+-                </div>
+-              </div>
+-            </div>
+-          </div>
+-        )}
+       </div>
++
++      {mobileDrawer}
+     </header>
+   );
+ }
+diff --git a/web-soh/src/client/shop/CartDrawer.tsx b/web-soh/src/client/shop/CartDrawer.tsx
+index ed88609..a95ffea 100644
+--- a/web-soh/src/client/shop/CartDrawer.tsx
++++ b/web-soh/src/client/shop/CartDrawer.tsx
+@@ -16,6 +16,7 @@ export function CartDrawer({
+   onRemove,
+   onClear,
+   onOrderCreated,
++  onOpenOrders,
+ }: {
+   open: boolean;
+   onClose(): void;
+@@ -26,6 +27,7 @@ export function CartDrawer({
+   onRemove(productId: string): void;
+   onClear(): void;
+   onOrderCreated(order: Order): void;
++  onOpenOrders?: () => void;
+ }) {
+   const { t, locale } = usePreferences();
+   const [stage, setStage] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
+@@ -102,7 +104,7 @@ export function CartDrawer({
+   };
+ 
+   return (
+-    <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label={t('shop.bag')}>
++    <div className="fixed inset-0 z-[80] flex justify-end bg-black/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label={t('shop.bag')}>
+       <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
+       <div className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl">
+         {/* Drawer header */}
+@@ -161,16 +163,32 @@ export function CartDrawer({
+                 </div>
+               </div>
+ 
+-              <button
+-                type="button"
+-                className="btn-base btn-ink w-full"
+-                onClick={() => {
+-                  setStage('bag');
+-                  onClose();
+-                }}
+-              >
+-                {t('shop.continueShopping')}
+-              </button>
++              <div className="space-y-2.5">
++                {user && onOpenOrders && (
++                  <button
++                    type="button"
++                    className="btn-base btn-secondary w-full"
++                    onClick={() => {
++                      setStage('bag');
++                      onClose();
++                      onOpenOrders();
++                    }}
++                  >
++                    <Icon name="package" size={15} />
++                    <span>{t('shop.viewOrdersInAccount')}</span>
++                  </button>
++                )}
++                <button
++                  type="button"
++                  className="btn-base btn-ink w-full"
++                  onClick={() => {
++                    setStage('bag');
++                    onClose();
++                  }}
++                >
++                  {t('shop.continueShopping')}
++                </button>
++              </div>
+             </div>
+           ) : lines.length === 0 ? (
+             <div className="py-12 text-center space-y-2">
+diff --git a/web-soh/src/server/admin/routes.ts b/web-soh/src/server/admin/routes.ts
+index 8eec718..4debd8a 100644
+--- a/web-soh/src/server/admin/routes.ts
++++ b/web-soh/src/server/admin/routes.ts
+@@ -26,6 +26,7 @@ import { z } from 'zod';
+ import { ADMIN_COOKIE, PASSWORD_MIN_LENGTH } from '../auth.js';
+ import type { Context } from '../context.js';
+ import { renderReportPdf } from '../pdf/buildReport.js';
++import { BackupError } from '../store/backup.js';
+ import { databaseFile } from '../store/db.js';
+ import { reportsToCsv } from '../store/reports.js';
+ import { SettingsPatchSchema } from '../store/settings.js';
+@@ -83,6 +84,13 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
+         }
+         reply.header('Cache-Control', 'no-store');
+       });
++      admin.addContentTypeParser(
++        ['application/octet-stream', 'application/zip', 'application/x-sqlite3', 'application/gzip', 'application/x-gzip'],
++        { parseAs: 'buffer', bodyLimit: 32 * 1024 * 1024 },
++        (_request, payload, done) => {
++          done(null, payload);
++        },
++      );
+       admin.addHook('preHandler', async (request, reply) => {
+         const open = request.routeOptions.url === '/api/admin/session' || request.routeOptions.url === '/api/admin/setup';
+         if (!open && !ctx.isAdmin(request)) return reply.code(401).send({ error: 'admin authentication required' });
+@@ -342,6 +350,99 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
+           .send(archive);
+       });
+ 
++      // ------------------------------------------------- backups & snapshots
++      admin.get('/backups', async () => ({ items: store.backups.listSnapshots() }));
++
++      admin.post('/backups', async (request, reply) => {
++        const parsed = z.strictObject({ label: z.string().trim().max(80).optional() }).safeParse(request.body ?? {});
++        if (!parsed.success) return bad(reply, parsed.error);
++        const snapshot = store.backups.createSnapshot(parsed.data.label ?? '', 'manual');
++        audit(request, `Backup snapshot created: "${snapshot.label}"`, { snapshotId: snapshot.id, counts: snapshot.counts });
++        return reply.code(201).send(snapshot);
++      });
++
++      admin.get('/backups/export', async (request, reply) => {
++        const format = (request.query as { format?: string }).format === 'db' ? 'db' : 'zip';
++        const out = format === 'db' ? store.backups.exportSqliteFile() : store.backups.exportBackupArchive();
++        audit(request, `Live ${format === 'db' ? 'SQLite database' : 'full backup archive'} exported`);
++        return reply
++          .header('Content-Type', format === 'db' ? 'application/x-sqlite3' : 'application/zip')
++          .header('Content-Disposition', `attachment; filename="${out.filename}"`)
++          .send(out.buffer);
++      });
++
++      admin.get('/backups/:id/download', async (request, reply) => {
++        const id = (request.params as { id: string }).id;
++        const format = (request.query as { format?: string }).format === 'db' ? 'db' : 'zip';
++        try {
++          const out = format === 'db' ? store.backups.exportSqliteFile(id) : store.backups.exportBackupArchive(id);
++          audit(request, `Backup snapshot downloaded (${format}): ${id}`);
++          return reply
++            .header('Content-Type', format === 'db' ? 'application/x-sqlite3' : 'application/zip')
++            .header('Content-Disposition', `attachment; filename="${out.filename}"`)
++            .send(out.buffer);
++        } catch (error) {
++          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
++          throw error;
++        }
++      });
++
++      admin.post('/backups/:id/restore', async (request, reply) => {
++        const id = (request.params as { id: string }).id;
++        try {
++          const result = store.backups.restoreSnapshot(id);
++          if (adminAccount.isConfigured(store)) ctx.startAdminSession(reply);
++          audit(request, `Database restored from snapshot: "${result.restored.label}"`, {
++            snapshotId: id,
++            preRestoreId: result.preRestoreSnapshot.id,
++          });
++          return result;
++        } catch (error) {
++          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
++          throw error;
++        }
++      });
++
++      admin.post('/backups/restore', { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
++        let raw: Buffer;
++        if (Buffer.isBuffer(request.body)) {
++          raw = request.body;
++        } else if (request.body && typeof request.body === 'object') {
++          const obj = request.body as Record<string, unknown>;
++          if (typeof obj.contentBase64 === 'string') {
++            raw = Buffer.from(obj.contentBase64, 'base64');
++          } else {
++            raw = Buffer.from(JSON.stringify(obj), 'utf8');
++          }
++        } else {
++          return reply.code(400).send({ error: 'invalid backup payload' });
++        }
++        try {
++          const result = store.backups.restoreFromBuffer(raw);
++          if (adminAccount.isConfigured(store)) ctx.startAdminSession(reply);
++          audit(request, 'Database restored from uploaded backup file', {
++            counts: result.restored,
++            preRestoreId: result.preRestoreSnapshot.id,
++          });
++          return result;
++        } catch (error) {
++          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
++          throw error;
++        }
++      });
++
++      admin.delete('/backups/:id', async (request, reply) => {
++        const id = (request.params as { id: string }).id;
++        try {
++          if (!store.backups.deleteSnapshot(id)) return reply.code(404).send({ error: 'not found' });
++          audit(request, `Backup snapshot deleted: ${id}`);
++          return reply.code(204).send();
++        } catch (error) {
++          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
++          throw error;
++        }
++      });
++
+       // ----------------------------------------------------------- marketplace
+       admin.get('/products', async () => ({ items: store.shop.listProducts({ includeInactive: true }) }));
+ 
+diff --git a/web-soh/src/server/routes/shop.ts b/web-soh/src/server/routes/shop.ts
+index 80df15e..7cc0bab 100644
+--- a/web-soh/src/server/routes/shop.ts
++++ b/web-soh/src/server/routes/shop.ts
+@@ -7,7 +7,7 @@
+  */
+ import type { FastifyInstance } from 'fastify';
+ import type { Context } from '../context.js';
+-import { OrderCreateSchema, OrderValidationError } from '../store/shop.js';
++import { OrderCreateSchema, OrderValidationError, UserOrderUpdateSchema } from '../store/shop.js';
+ 
+ export function registerShopRoutes(app: FastifyInstance, ctx: Context): void {
+   const { store } = ctx;
+@@ -63,4 +63,57 @@ export function registerShopRoutes(app: FastifyInstance, ctx: Context): void {
+     if (!caller.user) return reply.code(401).send({ error: 'sign in required' });
+     return { items: store.shop.listOrdersByUser(caller.user.id) };
+   });
++
++  app.patch('/api/shop/my-orders/:id', async (request, reply) => {
++    if (!ensureShopEnabled(reply)) return;
++    const caller = ctx.caller(request);
++    if (!caller.user) return reply.code(401).send({ error: 'sign in required' });
++    const parsed = UserOrderUpdateSchema.safeParse(request.body);
++    if (!parsed.success) {
++      return reply.code(400).send({
++        error: 'invalid order update',
++        issues: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
++      });
++    }
++    const id = (request.params as { id: string }).id;
++    try {
++      const updated = store.shop.updateUserOrderDetails(id, caller.user.id, parsed.data);
++      if (!updated) return reply.code(404).send({ error: 'order not found' });
++      ctx.log(request, {
++        level: 'info',
++        type: 'shop.orderUpdatedByUser',
++        message: `Delivery details updated by customer for ${updated.orderNumber}`,
++        data: { orderId: updated.id, orderNumber: updated.orderNumber },
++      });
++      return { order: updated };
++    } catch (error) {
++      if (error instanceof OrderValidationError) {
++        return reply.code(error.statusCode).send({ error: error.message });
++      }
++      throw error;
++    }
++  });
++
++  app.post('/api/shop/my-orders/:id/cancel', async (request, reply) => {
++    if (!ensureShopEnabled(reply)) return;
++    const caller = ctx.caller(request);
++    if (!caller.user) return reply.code(401).send({ error: 'sign in required' });
++    const id = (request.params as { id: string }).id;
++    try {
++      const updated = store.shop.cancelUserOrder(id, caller.user.id);
++      if (!updated) return reply.code(404).send({ error: 'order not found' });
++      ctx.log(request, {
++        level: 'info',
++        type: 'shop.orderCancelledByUser',
++        message: `Order cancelled by customer: ${updated.orderNumber}`,
++        data: { orderId: updated.id, orderNumber: updated.orderNumber },
++      });
++      return { order: updated };
++    } catch (error) {
++      if (error instanceof OrderValidationError) {
++        return reply.code(error.statusCode).send({ error: error.message });
++      }
++      throw error;
++    }
++  });
+ }
+diff --git a/web-soh/src/server/store/backup.ts b/web-soh/src/server/store/backup.ts
+new file mode 100644
+index 0000000..15b696b
+--- /dev/null
++++ b/web-soh/src/server/store/backup.ts
+@@ -0,0 +1,808 @@
++/**
++ * Full database & additional data backup and snapshot restore engine.
++ * Supports atomic SQLite snapshots (VACUUM INTO), full ZIP bundles containing
++ * database + JSON exports (reports, passports, accounts, access codes, shop, logs),
++ * named server-side snapshots under DATA_DIR/backups, and verified restore.
++ */
++import { createHash, randomBytes } from 'node:crypto';
++import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++import { DatabaseSync } from 'node:sqlite';
++import { gunzipSync, gzipSync } from 'node:zlib';
++import { z } from 'zod';
++import { buildZip, readZip } from '../utils/zip.js';
++import type { Db, Row } from './db.js';
++
++export type SnapshotKind = 'manual' | 'pre-restore';
++
++export interface SnapshotCounts {
++  reports: number;
++  passports: number;
++  users: number;
++  codes: number;
++  products: number;
++  orders: number;
++  events: number;
++  visits: number;
++}
++
++export interface SnapshotSummary {
++  id: string;
++  label: string;
++  kind: SnapshotKind;
++  createdAt: number;
++  sizeBytes: number;
++  dbSizeBytes: number;
++  counts: SnapshotCounts;
++  schemaVersion: number;
++}
++
++export interface BackupTables {
++  settings: Row[];
++  access_codes: Row[];
++  events: Row[];
++  reports: Row[];
++  users: Row[];
++  user_identities: Row[];
++  user_tokens: Row[];
++  passports: Row[];
++  visits: Row[];
++  products: Row[];
++  orders: Row[];
++}
++
++export interface BackupBundle {
++  format: 'soh-backup-v1';
++  id: string;
++  label: string;
++  kind: SnapshotKind;
++  createdAt: number;
++  schemaVersion: number;
++  sha256: string;
++  counts: SnapshotCounts;
++  tables: BackupTables;
++}
++
++export class BackupError extends Error {
++  constructor(
++    readonly statusCode: number,
++    message: string,
++  ) {
++    super(message);
++  }
++}
++
++const SNAPSHOT_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
++const MAX_SNAPSHOTS_KEPT = 60;
++
++const TABLE_SPECS: ReadonlyArray<{ name: keyof BackupTables; cols: readonly string[] }> = [
++  { name: 'settings', cols: ['key', 'value'] },
++  {
++    name: 'access_codes',
++    cols: ['id', 'label', 'code_hash', 'hint', 'source', 'created_at', 'expires_at', 'max_uses', 'uses', 'last_used_at', 'revoked_at'],
++  },
++  { name: 'events', cols: ['id', 'ts', 'level', 'type', 'message', 'code_id', 'code_label', 'ip', 'data'] },
++  {
++    name: 'reports',
++    cols: ['id', 'ts', 'code_id', 'code_label', 'make', 'model', 'year', 'vin', 'soh', 'verdict', 'profile', 'transport', 'locale', 'report_json', 'user_id', 'scanned_at'],
++  },
++  {
++    name: 'users',
++    cols: ['id', 'email', 'email_verified', 'password_hash', 'name', 'locale', 'created_at', 'last_seen_at', 'token_epoch', 'blocked_at'],
++  },
++  { name: 'user_identities', cols: ['id', 'user_id', 'provider', 'subject', 'email', 'created_at'] },
++  { name: 'user_tokens', cols: ['id', 'user_id', 'kind', 'token_hash', 'created_at', 'expires_at', 'used_at'] },
++  {
++    name: 'passports',
++    cols: ['id', 'user_id', 'slug', 'label', 'vin', 'report_id', 'show_vin', 'show_cells', 'created_at', 'expires_at', 'revoked_at', 'views', 'last_viewed_at'],
++  },
++  { name: 'visits', cols: ['day', 'visitor', 'kind', 'first_at', 'last_at', 'scans', 'reports'] },
++  {
++    name: 'products',
++    cols: [
++      'id',
++      'slug',
++      'title',
++      'subtitle',
++      'description',
++      'category',
++      'price_cents',
++      'currency',
++      'stock',
++      'image_key',
++      'image_data_url',
++      'active',
++      'sort_order',
++      'created_at',
++      'updated_at',
++    ],
++  },
++  {
++    name: 'orders',
++    cols: [
++      'id',
++      'order_number',
++      'user_id',
++      'customer_name',
++      'customer_email',
++      'customer_phone',
++      'shipping_address',
++      'shipping_city',
++      'postal_code',
++      'notes',
++      'payment_method',
++      'items_json',
++      'total_cents',
++      'currency',
++      'status',
++      'created_at',
++      'updated_at',
++    ],
++  },
++];
++
++// Delete children before parents to keep foreign keys orderly.
++const DELETE_ORDER: ReadonlyArray<keyof BackupTables> = [
++  'passports',
++  'orders',
++  'products',
++  'user_tokens',
++  'user_identities',
++  'reports',
++  'events',
++  'access_codes',
++  'users',
++  'visits',
++  'settings',
++];
++
++const INSERT_ORDER: ReadonlyArray<keyof BackupTables> = [
++  'settings',
++  'access_codes',
++  'users',
++  'user_identities',
++  'user_tokens',
++  'reports',
++  'passports',
++  'events',
++  'visits',
++  'products',
++  'orders',
++];
++
++const RowArraySchema = z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()])));
++
++const BackupTablesSchema = z.object({
++  settings: RowArraySchema,
++  access_codes: RowArraySchema,
++  events: RowArraySchema,
++  reports: RowArraySchema,
++  users: RowArraySchema,
++  user_identities: RowArraySchema,
++  user_tokens: RowArraySchema,
++  passports: RowArraySchema,
++  visits: RowArraySchema,
++  products: RowArraySchema.default([]),
++  orders: RowArraySchema.default([]),
++});
++
++const BackupBundleSchema = z.object({
++  format: z.literal('soh-backup-v1'),
++  id: z.string().min(1).max(120).optional(),
++  label: z.string().max(120).optional(),
++  kind: z.enum(['manual', 'pre-restore']).optional(),
++  createdAt: z.number().int().nonnegative(),
++  schemaVersion: z.number().int().min(1).default(4),
++  sha256: z.string().optional(),
++  tables: BackupTablesSchema,
++});
++
++function countsOf(tables: BackupTables): SnapshotCounts {
++  return {
++    reports: tables.reports.length,
++    passports: tables.passports.length,
++    users: tables.users.length,
++    codes: tables.access_codes.length,
++    products: tables.products.length,
++    orders: tables.orders.length,
++    events: tables.events.length,
++    visits: tables.visits.length,
++  };
++}
++
++function digestTables(tables: BackupTables): string {
++  return createHash('sha256').update(JSON.stringify(tables)).digest('hex');
++}
++
++function makeSchemaAndDataDb(filePath: string, bundle: BackupBundle): void {
++  const target = new DatabaseSync(filePath);
++  try {
++    target.exec(`
++      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
++      CREATE TABLE access_codes (
++        id INTEGER PRIMARY KEY, label TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, hint TEXT NOT NULL,
++        source TEXT NOT NULL DEFAULT 'admin', created_at INTEGER NOT NULL, expires_at INTEGER, max_uses INTEGER,
++        uses INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER, revoked_at INTEGER
++      );
++      CREATE TABLE events (
++        id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, level TEXT NOT NULL, type TEXT NOT NULL,
++        message TEXT NOT NULL, code_id INTEGER, code_label TEXT, ip TEXT, data TEXT
++      );
++      CREATE INDEX events_ts ON events (ts);
++      CREATE INDEX events_type_ts ON events (type, ts);
++      CREATE TABLE users (
++        id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, email_verified INTEGER NOT NULL DEFAULT 0,
++        password_hash TEXT, name TEXT, locale TEXT, created_at INTEGER NOT NULL, last_seen_at INTEGER,
++        token_epoch INTEGER NOT NULL DEFAULT 1, blocked_at INTEGER
++      );
++      CREATE TABLE user_identities (
++        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
++        provider TEXT NOT NULL, subject TEXT NOT NULL, email TEXT, created_at INTEGER NOT NULL, UNIQUE (provider, subject)
++      );
++      CREATE INDEX user_identities_user ON user_identities (user_id);
++      CREATE TABLE user_tokens (
++        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
++        kind TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER
++      );
++      CREATE INDEX user_tokens_user ON user_tokens (user_id, kind);
++      CREATE TABLE reports (
++        id TEXT PRIMARY KEY, ts INTEGER NOT NULL, code_id INTEGER, code_label TEXT, make TEXT, model TEXT,
++        year INTEGER, vin TEXT, soh REAL, verdict TEXT NOT NULL, profile TEXT NOT NULL, transport TEXT NOT NULL,
++        locale TEXT NOT NULL, report_json TEXT, user_id INTEGER REFERENCES users (id) ON DELETE SET NULL, scanned_at INTEGER
++      );
++      CREATE INDEX reports_ts ON reports (ts);
++      CREATE INDEX reports_user ON reports (user_id, ts);
++      CREATE INDEX reports_vin ON reports (vin);
++      CREATE INDEX reports_scanned ON reports (scanned_at);
++      CREATE TABLE passports (
++        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
++        slug TEXT NOT NULL UNIQUE, label TEXT, vin TEXT, report_id TEXT REFERENCES reports (id) ON DELETE CASCADE,
++        show_vin INTEGER NOT NULL DEFAULT 1, show_cells INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
++        expires_at INTEGER, revoked_at INTEGER, views INTEGER NOT NULL DEFAULT 0, last_viewed_at INTEGER
++      );
++      CREATE INDEX passports_user ON passports (user_id);
++      CREATE TABLE visits (
++        day TEXT NOT NULL, visitor TEXT NOT NULL, kind TEXT NOT NULL, first_at INTEGER NOT NULL,
++        last_at INTEGER NOT NULL, scans INTEGER NOT NULL DEFAULT 0, reports INTEGER NOT NULL DEFAULT 0,
++        PRIMARY KEY (day, visitor)
++      );
++      CREATE INDEX visits_day ON visits (day);
++      CREATE TABLE products (
++        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, subtitle TEXT NOT NULL,
++        description TEXT NOT NULL, category TEXT NOT NULL, price_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR',
++        stock INTEGER NOT NULL DEFAULT 0, image_key TEXT, image_data_url TEXT, active INTEGER NOT NULL DEFAULT 1,
++        sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
++      );
++      CREATE INDEX products_active_sort ON products (active, sort_order, created_at);
++      CREATE TABLE orders (
++        id TEXT PRIMARY KEY, order_number TEXT NOT NULL UNIQUE, user_id INTEGER REFERENCES users (id) ON DELETE SET NULL,
++        customer_name TEXT NOT NULL, customer_email TEXT NOT NULL, customer_phone TEXT NOT NULL,
++        shipping_address TEXT NOT NULL, shipping_city TEXT NOT NULL, postal_code TEXT NOT NULL,
++        notes TEXT, payment_method TEXT NOT NULL DEFAULT 'cod', items_json TEXT NOT NULL,
++        total_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'EUR', status TEXT NOT NULL DEFAULT 'pending',
++        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
++      );
++      CREATE INDEX orders_created ON orders (created_at);
++      CREATE INDEX orders_user ON orders (user_id, created_at);
++    `);
++    target.exec(`PRAGMA user_version = ${Math.max(4, Number(bundle.schemaVersion) || 4)}`);
++    target.exec('BEGIN');
++    for (const tableName of INSERT_ORDER) {
++      const spec = TABLE_SPECS.find((s) => s.name === tableName)!;
++      const rows = bundle.tables[tableName];
++      if (!rows.length) continue;
++      const placeholders = spec.cols.map(() => '?').join(', ');
++      const stmt = target.prepare(`INSERT INTO ${tableName} (${spec.cols.join(', ')}) VALUES (${placeholders})`);
++      for (const row of rows) {
++        stmt.run(...spec.cols.map((col) => ((row[col] as string | number | null | undefined) ?? null)));
++      }
++    }
++    target.exec('COMMIT');
++  } finally {
++    if (target.isOpen) target.close();
++  }
++}
++
++function readBundleFromDb(sourceDb: Db, meta: { id: string; label: string; kind: SnapshotKind; createdAt?: number }): BackupBundle {
++  const versionRow = sourceDb.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
++  const existingTables = new Set(
++    (sourceDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((r) => r.name),
++  );
++  for (const required of ['settings', 'access_codes', 'reports', 'users', 'passports']) {
++    if (!existingTables.has(required)) {
++      throw new BackupError(400, `Invalid SQLite backup: missing table "${required}"`);
++    }
++  }
++
++  const tables = {} as BackupTables;
++  for (const spec of TABLE_SPECS) {
++    if (!existingTables.has(spec.name)) {
++      tables[spec.name] = [];
++      continue;
++    }
++    const existingCols = new Set(
++      (sourceDb.prepare(`PRAGMA table_info(${spec.name})`).all() as Array<{ name: string }>).map((c) => c.name),
++    );
++    const rows = sourceDb.prepare(`SELECT * FROM ${spec.name}`).all() as Row[];
++    tables[spec.name] = rows.map((row) => {
++      const clean: Row = {};
++      for (const col of spec.cols) {
++        clean[col] = existingCols.has(col) ? (row[col] ?? null) : null;
++      }
++      return clean;
++    });
++  }
++
++  const createdAt = meta.createdAt ?? Date.now();
++  return {
++    format: 'soh-backup-v1',
++    id: meta.id,
++    label: meta.label,
++    kind: meta.kind,
++    createdAt,
++    schemaVersion: Number(versionRow?.user_version ?? 4) || 4,
++    sha256: digestTables(tables),
++    counts: countsOf(tables),
++    tables,
++  };
++}
++
++interface StoredSnapshot {
++  summary: SnapshotSummary;
++  bundle: BackupBundle;
++}
++
++export class BackupStore {
++  private readonly backupsDir: string | null;
++  private readonly memorySnapshots = new Map<string, { summary: SnapshotSummary; gzBundle: Buffer }>();
++
++  constructor(
++    private readonly db: Db,
++    dataDir: string,
++    private readonly onRestored?: () => void,
++  ) {
++    if (dataDir === ':memory:') {
++      this.backupsDir = null;
++    } else {
++      this.backupsDir = path.resolve(dataDir, 'backups');
++      mkdirSync(this.backupsDir, { recursive: true });
++    }
++  }
++
++  private safeFile(fileName: string): string {
++    if (!this.backupsDir) throw new Error('backupsDir unavailable in memory mode');
++    const resolved = path.resolve(this.backupsDir, fileName);
++    if (!resolved.startsWith(this.backupsDir + path.sep)) {
++      throw new BackupError(400, 'invalid snapshot identifier');
++    }
++    return resolved;
++  }
++
++  private assertValidId(id: string): string {
++    if (!SNAPSHOT_ID_RE.test(id)) throw new BackupError(400, 'invalid snapshot identifier');
++    return id;
++  }
++
++  private vacuumDbBuffer(bundle?: BackupBundle): Buffer {
++    const tmpBase = this.backupsDir ?? os.tmpdir();
++    const tmpFile = path.join(tmpBase, `.tmp-soh-${Date.now()}-${randomBytes(4).toString('hex')}.db`);
++    try {
++      if (bundle) {
++        makeSchemaAndDataDb(tmpFile, bundle);
++      } else {
++        try {
++          this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
++        } catch {
++          // ignore on in-memory databases
++        }
++        const escaped = tmpFile.replace(/'/g, "''");
++        this.db.exec(`VACUUM INTO '${escaped}'`);
++      }
++      return readFileSync(tmpFile);
++    } finally {
++      rmSync(tmpFile, { force: true });
++    }
++  }
++
++  private pruneOldSnapshots(): void {
++    const all = this.listSnapshots();
++    if (all.length <= MAX_SNAPSHOTS_KEPT) return;
++    for (const stale of all.slice(MAX_SNAPSHOTS_KEPT)) {
++      this.deleteSnapshot(stale.id);
++    }
++  }
++
++  /** Captures a point-in-time snapshot of the full SQLite database and all tables. */
++  createSnapshot(label = '', kind: SnapshotKind = 'manual'): SnapshotSummary {
++    const now = Date.now();
++    const id = `snap-${now}-${randomBytes(3).toString('hex')}`;
++    const cleanLabel = label.trim().slice(0, 80) || (kind === 'pre-restore' ? 'Pre-restore safety snapshot' : `Snapshot ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')}`);
++
++    const bundle = readBundleFromDb(this.db, { id, label: cleanLabel, kind, createdAt: now });
++    const gz = gzipSync(Buffer.from(JSON.stringify(bundle), 'utf8'));
++
++    let dbSizeBytes = 0;
++    if (this.backupsDir) {
++      const dbPath = this.safeFile(`${id}.db`);
++      const gzPath = this.safeFile(`${id}.json.gz`);
++      try {
++        this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
++      } catch {
++        // ignore if unavailable
++      }
++      const escaped = dbPath.replace(/'/g, "''");
++      this.db.exec(`VACUUM INTO '${escaped}'`);
++      dbSizeBytes = statSync(dbPath).size;
++      writeFileSync(gzPath, gz);
++    } else {
++      dbSizeBytes = gz.length;
++    }
++
++    const summary: SnapshotSummary = {
++      id,
++      label: cleanLabel,
++      kind,
++      createdAt: now,
++      sizeBytes: gz.length,
++      dbSizeBytes,
++      counts: bundle.counts,
++      schemaVersion: bundle.schemaVersion,
++    };
++
++    if (!this.backupsDir) {
++      this.memorySnapshots.set(id, { summary, gzBundle: gz });
++    }
++    this.pruneOldSnapshots();
++    return summary;
++  }
++
++  listSnapshots(): SnapshotSummary[] {
++    if (!this.backupsDir) {
++      return [...this.memorySnapshots.values()].map((entry) => entry.summary).sort((a, b) => b.createdAt - a.createdAt);
++    }
++
++    const files = readdirSync(this.backupsDir).filter((f) => f.endsWith('.json.gz') && !f.startsWith('.tmp-'));
++    const summaries: SnapshotSummary[] = [];
++    for (const file of files) {
++      const id = file.slice(0, -'.json.gz'.length);
++      if (!SNAPSHOT_ID_RE.test(id)) continue;
++      try {
++        const gzPath = this.safeFile(file);
++        const dbPath = this.safeFile(`${id}.db`);
++        const raw = gunzipSync(readFileSync(gzPath));
++        const parsed = BackupBundleSchema.parse(JSON.parse(raw.toString('utf8')));
++        const tables: BackupTables = { ...parsed.tables };
++        summaries.push({
++          id,
++          label: parsed.label || id,
++          kind: parsed.kind ?? 'manual',
++          createdAt: parsed.createdAt,
++          sizeBytes: statSync(gzPath).size,
++          dbSizeBytes: existsSync(dbPath) ? statSync(dbPath).size : 0,
++          counts: countsOf(tables),
++          schemaVersion: parsed.schemaVersion,
++        });
++      } catch {
++        // skip unreadable/partial backup entries
++      }
++    }
++    return summaries.sort((a, b) => b.createdAt - a.createdAt);
++  }
++
++  private loadSnapshot(id: string): StoredSnapshot | null {
++    this.assertValidId(id);
++    if (!this.backupsDir) {
++      const mem = this.memorySnapshots.get(id);
++      if (!mem) return null;
++      const parsed = JSON.parse(gunzipSync(mem.gzBundle).toString('utf8')) as BackupBundle;
++      return { summary: mem.summary, bundle: parsed };
++    }
++
++    const gzPath = this.safeFile(`${id}.json.gz`);
++    if (!existsSync(gzPath)) return null;
++    const dbPath = this.safeFile(`${id}.db`);
++    const bundle = JSON.parse(gunzipSync(readFileSync(gzPath)).toString('utf8')) as BackupBundle;
++    return {
++      summary: {
++        id,
++        label: bundle.label || id,
++        kind: bundle.kind ?? 'manual',
++        createdAt: bundle.createdAt,
++        sizeBytes: statSync(gzPath).size,
++        dbSizeBytes: existsSync(dbPath) ? statSync(dbPath).size : 0,
++        counts: countsOf(bundle.tables),
++        schemaVersion: bundle.schemaVersion,
++      },
++      bundle,
++    };
++  }
++
++  deleteSnapshot(id: string): boolean {
++    this.assertValidId(id);
++    if (!this.backupsDir) {
++      return this.memorySnapshots.delete(id);
++    }
++    const gzPath = this.safeFile(`${id}.json.gz`);
++    const dbPath = this.safeFile(`${id}.db`);
++    const hadAny = existsSync(gzPath) || existsSync(dbPath);
++    rmSync(gzPath, { force: true });
++    rmSync(dbPath, { force: true });
++    return hadAny;
++  }
++
++  /** Builds a ZIP archive containing database.sqlite + organized JSON files for reports, passports, users, etc. */
++  exportBackupArchive(snapshotId?: string): { filename: string; buffer: Buffer } {
++    let bundle: BackupBundle;
++    let dbBytes: Buffer;
++
++    if (snapshotId) {
++      const snap = this.loadSnapshot(snapshotId);
++      if (!snap) throw new BackupError(404, 'snapshot not found');
++      bundle = snap.bundle;
++      if (this.backupsDir) {
++        const dbPath = this.safeFile(`${snap.summary.id}.db`);
++        dbBytes = existsSync(dbPath) ? readFileSync(dbPath) : this.vacuumDbBuffer(bundle);
++      } else {
++        dbBytes = this.vacuumDbBuffer(bundle);
++      }
++    } else {
++      const now = Date.now();
++      bundle = readBundleFromDb(this.db, {
++        id: `live-${now}`,
++        label: 'Live export',
++        kind: 'manual',
++        createdAt: now,
++      });
++      dbBytes = this.vacuumDbBuffer();
++    }
++
++    const mtime = new Date(bundle.createdAt);
++    const jsonEntry = (entryPath: string, data: unknown) => ({
++      path: entryPath,
++      data: Buffer.from(JSON.stringify(data, null, 2), 'utf8'),
++      mtime,
++    });
++
++    const manifest = {
++      format: bundle.format,
++      id: bundle.id,
++      label: bundle.label,
++      kind: bundle.kind,
++      createdAt: bundle.createdAt,
++      schemaVersion: bundle.schemaVersion,
++      sha256: bundle.sha256,
++      counts: bundle.counts,
++    };
++
++    const archive = buildZip([
++      { path: 'database.sqlite', data: dbBytes, mtime },
++      jsonEntry('manifest.json', manifest),
++      jsonEntry('data/settings.json', bundle.tables.settings),
++      jsonEntry('data/access-codes.json', bundle.tables.access_codes),
++      jsonEntry('data/reports.json', bundle.tables.reports),
++      jsonEntry('data/passports.json', bundle.tables.passports),
++      jsonEntry('data/users.json', {
++        users: bundle.tables.users,
++        user_identities: bundle.tables.user_identities,
++        user_tokens: bundle.tables.user_tokens,
++      }),
++      jsonEntry('data/marketplace.json', {
++        products: bundle.tables.products,
++        orders: bundle.tables.orders,
++      }),
++      jsonEntry('data/events.json', bundle.tables.events),
++      jsonEntry('data/visits.json', bundle.tables.visits),
++    ]);
++
++    const stamp = new Date(bundle.createdAt).toISOString().slice(0, 19).replace(/[:T]/g, '-');
++    return { filename: `soh-backup-${stamp}.zip`, buffer: archive };
++  }
++
++  /** Exports a raw consistent SQLite .db file (either from a saved snapshot or live DB). */
++  exportSqliteFile(snapshotId?: string): { filename: string; buffer: Buffer } {
++    if (snapshotId) {
++      const snap = this.loadSnapshot(snapshotId);
++      if (!snap) throw new BackupError(404, 'snapshot not found');
++      const stamp = new Date(snap.summary.createdAt).toISOString().slice(0, 19).replace(/[:T]/g, '-');
++      if (this.backupsDir) {
++        const dbPath = this.safeFile(`${snap.summary.id}.db`);
++        if (existsSync(dbPath)) {
++          return { filename: `soh-database-${stamp}.db`, buffer: readFileSync(dbPath) };
++        }
++      }
++      return { filename: `soh-database-${stamp}.db`, buffer: this.vacuumDbBuffer(snap.bundle) };
++    }
++    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
++    return { filename: `soh-database-${stamp}.db`, buffer: this.vacuumDbBuffer() };
++  }
++
++  /** Restores the live database from an existing server snapshot ID (after saving a safety pre-restore snapshot). */
++  restoreSnapshot(id: string): { restored: SnapshotSummary; preRestoreSnapshot: SnapshotSummary } {
++    const snap = this.loadSnapshot(id);
++    if (!snap) throw new BackupError(404, 'snapshot not found');
++    const preRestoreSnapshot = this.createSnapshot(`Before restore: ${snap.summary.label}`, 'pre-restore');
++    this.applyBundle(snap.bundle);
++    return { restored: snap.summary, preRestoreSnapshot };
++  }
++
++  /** Validates and restores from an uploaded backup file (.zip, .db SQLite, .json, or .json.gz). */
++  restoreFromBuffer(raw: Buffer): { restored: SnapshotCounts; preRestoreSnapshot: SnapshotSummary } {
++    const bundle = this.parseUploadedBackup(raw);
++    const preRestoreSnapshot = this.createSnapshot('Before file restore', 'pre-restore');
++    this.applyBundle(bundle);
++    return { restored: bundle.counts, preRestoreSnapshot };
++  }
++
++  private parseUploadedBackup(raw: Buffer): BackupBundle {
++    if (!raw || raw.length < 16) throw new BackupError(400, 'Backup file is empty or invalid');
++
++    // 1. SQLite binary file
++    if (raw.subarray(0, 16).toString('utf8') === 'SQLite format 3\0') {
++      return this.parseSqliteBuffer(raw);
++    }
++
++    // 2. ZIP backup archive
++    if (raw[0] === 0x50 && raw[1] === 0x4b) {
++      let entries;
++      try {
++        entries = readZip(raw);
++      } catch (err) {
++        throw new BackupError(400, `Invalid ZIP backup: ${(err as Error).message}`);
++      }
++      const byPath = new Map(entries.map((e) => [e.path.replace(/^\/+/, ''), e.data]));
++      const dbEntry = byPath.get('database.sqlite');
++      if (dbEntry && dbEntry.subarray(0, 16).toString('utf8') === 'SQLite format 3\0') {
++        return this.parseSqliteBuffer(dbEntry);
++      }
++
++      const manifestRaw = byPath.get('manifest.json');
++      if (manifestRaw && byPath.has('data/reports.json') && byPath.has('data/settings.json')) {
++        try {
++          const manifest = JSON.parse(manifestRaw.toString('utf8')) as Record<string, unknown>;
++          const usersGroup = byPath.has('data/users.json')
++            ? (JSON.parse(byPath.get('data/users.json')!.toString('utf8')) as Record<string, unknown>)
++            : {};
++          const shopGroup = byPath.has('data/marketplace.json')
++            ? (JSON.parse(byPath.get('data/marketplace.json')!.toString('utf8')) as Record<string, unknown>)
++            : {};
++          const tables = BackupTablesSchema.parse({
++            settings: JSON.parse(byPath.get('data/settings.json')!.toString('utf8')),
++            access_codes: byPath.has('data/access-codes.json') ? JSON.parse(byPath.get('data/access-codes.json')!.toString('utf8')) : [],
++            reports: JSON.parse(byPath.get('data/reports.json')!.toString('utf8')),
++            passports: byPath.has('data/passports.json') ? JSON.parse(byPath.get('data/passports.json')!.toString('utf8')) : [],
++            users: usersGroup.users ?? [],
++            user_identities: usersGroup.user_identities ?? [],
++            user_tokens: usersGroup.user_tokens ?? [],
++            products: shopGroup.products ?? [],
++            orders: shopGroup.orders ?? [],
++            events: byPath.has('data/events.json') ? JSON.parse(byPath.get('data/events.json')!.toString('utf8')) : [],
++            visits: byPath.has('data/visits.json') ? JSON.parse(byPath.get('data/visits.json')!.toString('utf8')) : [],
++          });
++          return {
++            format: 'soh-backup-v1',
++            id: typeof manifest.id === 'string' ? manifest.id : `upload-${Date.now()}`,
++            label: typeof manifest.label === 'string' ? manifest.label : 'Uploaded ZIP backup',
++            kind: 'manual',
++            createdAt: typeof manifest.createdAt === 'number' ? manifest.createdAt : Date.now(),
++            schemaVersion: typeof manifest.schemaVersion === 'number' ? manifest.schemaVersion : 4,
++            sha256: digestTables(tables),
++            counts: countsOf(tables),
++            tables,
++          };
++        } catch (err) {
++          throw new BackupError(400, `Invalid ZIP backup contents: ${(err as Error).message}`);
++        }
++      }
++      throw new BackupError(400, 'ZIP archive does not contain a valid SOH database or backup manifest');
++    }
++
++    // 3. Gzipped JSON or plain JSON bundle
++    let jsonText: string;
++    try {
++      const payload = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
++      jsonText = payload.toString('utf8');
++    } catch {
++      throw new BackupError(400, 'Could not decompress backup file');
++    }
++
++    try {
++      const parsed = BackupBundleSchema.parse(JSON.parse(jsonText));
++      const tables = { ...parsed.tables };
++      if (parsed.sha256 && parsed.sha256 !== digestTables(tables)) {
++        throw new BackupError(400, 'Backup checksum verification failed');
++      }
++      return {
++        format: 'soh-backup-v1',
++        id: parsed.id || `upload-${Date.now()}`,
++        label: parsed.label || 'Uploaded backup',
++        kind: parsed.kind ?? 'manual',
++        createdAt: parsed.createdAt,
++        schemaVersion: parsed.schemaVersion,
++        sha256: digestTables(tables),
++        counts: countsOf(tables),
++        tables,
++      };
++    } catch (err) {
++      if (err instanceof BackupError) throw err;
++      throw new BackupError(400, `Invalid backup JSON schema: ${(err as Error).message}`);
++    }
++  }
++
++  private parseSqliteBuffer(raw: Buffer): BackupBundle {
++    const tmpBase = this.backupsDir ?? os.tmpdir();
++    const tmpFile = path.join(tmpBase, `.restore-verify-${Date.now()}-${randomBytes(4).toString('hex')}.db`);
++    let uploadedDb: DatabaseSync | null = null;
++    try {
++      writeFileSync(tmpFile, raw);
++      uploadedDb = new DatabaseSync(tmpFile, { readOnly: true });
++      const check = uploadedDb.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;
++      if (check?.integrity_check !== 'ok') {
++        throw new BackupError(400, 'Uploaded SQLite database failed integrity check');
++      }
++      return readBundleFromDb(uploadedDb, {
++        id: `upload-${Date.now()}`,
++        label: 'Uploaded SQLite database',
++        kind: 'manual',
++      });
++    } catch (err) {
++      if (err instanceof BackupError) throw err;
++      throw new BackupError(400, `Invalid SQLite database file: ${(err as Error).message}`);
++    } finally {
++      if (uploadedDb?.isOpen) uploadedDb.close();
++      rmSync(tmpFile, { force: true });
++    }
++  }
++
++  /** Atomically replaces all table data inside a single SQLite write transaction. */
++  private applyBundle(bundle: BackupBundle): void {
++    // Keep existing admin credentials if the backup snapshot doesn't carry any,
++    // so an admin restoring an older/env-only backup does not get locked out.
++    const currentAdminRows = this.db
++      .prepare("SELECT key, value FROM settings WHERE key IN ('admin_password_hash', 'admin_password_version')")
++      .all() as Array<{ key: string; value: string }>;
++    const restoredHasAdmin = bundle.tables.settings.some((r) => r.key === 'admin_password_hash' && r.value);
++
++    const nextSettings = [...bundle.tables.settings];
++    if (!restoredHasAdmin) {
++      for (const row of currentAdminRows) {
++        if (!nextSettings.some((s) => s.key === row.key)) {
++          nextSettings.push({ key: row.key, value: row.value });
++        }
++      }
++    }
++
++    const tablesToApply: BackupTables = { ...bundle.tables, settings: nextSettings };
++
++    this.db.exec('PRAGMA foreign_keys = OFF');
++    try {
++      this.db.exec('BEGIN IMMEDIATE');
++      try {
++        for (const tableName of DELETE_ORDER) {
++          this.db.exec(`DELETE FROM ${tableName}`);
++        }
++        for (const tableName of INSERT_ORDER) {
++          const spec = TABLE_SPECS.find((s) => s.name === tableName)!;
++          const rows = tablesToApply[tableName];
++          if (!rows.length) continue;
++          const placeholders = spec.cols.map(() => '?').join(', ');
++          const stmt = this.db.prepare(`INSERT INTO ${tableName} (${spec.cols.join(', ')}) VALUES (${placeholders})`);
++          for (const row of rows) {
++            stmt.run(...spec.cols.map((col) => ((row[col] as string | number | null | undefined) ?? null)));
++          }
++        }
++        const fkViolations = this.db.prepare('PRAGMA foreign_key_check').all() as Row[];
++        if (fkViolations.length > 0) {
++          throw new BackupError(400, 'Backup contains inconsistent foreign key references');
++        }
++        this.db.exec('COMMIT');
++      } catch (error) {
++        this.db.exec('ROLLBACK');
++        throw error;
++      }
++    } finally {
++      this.db.exec('PRAGMA foreign_keys = ON');
++    }
++    this.onRestored?.();
++  }
++}
+diff --git a/web-soh/src/server/store/index.ts b/web-soh/src/server/store/index.ts
+index 877a917..e023962 100644
+--- a/web-soh/src/server/store/index.ts
++++ b/web-soh/src/server/store/index.ts
+@@ -1,4 +1,5 @@
+ /** All persistent state behind one object. */
++import { BackupStore } from './backup.js';
+ import { CodeStore } from './codes.js';
+ import { openDatabase, type Db } from './db.js';
+ import { EventLog } from './events.js';
+@@ -11,6 +12,7 @@ import { VisitLog, visitorDay } from './visits.js';
+ import { computeStats } from './stats.js';
+ 
+ export class Store {
++  readonly backups: BackupStore;
+   readonly codes: CodeStore;
+   readonly events: EventLog;
+   readonly reports: ReportLog;
+@@ -23,8 +25,12 @@ export class Store {
+   constructor(
+     readonly db: Db,
+     defaults: Settings,
++    dataDir = ':memory:',
+   ) {
+     this.settings = new SettingsStore(db, defaults);
++    this.backups = new BackupStore(db, dataDir, () => {
++      this.settings.reload();
++    });
+     this.codes = new CodeStore(db);
+     this.events = new EventLog(db);
+     this.reports = new ReportLog(db);
+@@ -35,7 +41,7 @@ export class Store {
+   }
+ 
+   static open(dataDir: string, defaults: Settings): Store {
+-    return new Store(openDatabase(dataDir), defaults);
++    return new Store(openDatabase(dataDir), defaults, dataDir);
+   }
+ 
+   stats(days: number) {
+diff --git a/web-soh/src/server/store/settings.ts b/web-soh/src/server/store/settings.ts
+index ef0ff6e..d3bd03a 100644
+--- a/web-soh/src/server/store/settings.ts
++++ b/web-soh/src/server/store/settings.ts
+@@ -68,6 +68,11 @@ export class SettingsStore {
+     return this.cache;
+   }
+ 
++  reload(): Settings {
++    this.cache = this.load();
++    return this.cache;
++  }
++
+   update(patch: Partial<Settings>): Settings {
+     const next = SettingsSchema.parse({ ...this.cache, ...patch });
+     this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(KEY, JSON.stringify(next));
+diff --git a/web-soh/src/server/store/shop.ts b/web-soh/src/server/store/shop.ts
+index 5a5ccb5..2ed9489 100644
+--- a/web-soh/src/server/store/shop.ts
++++ b/web-soh/src/server/store/shop.ts
+@@ -61,6 +61,14 @@ export const OrderStatusPatchSchema = z.strictObject({
+   status: z.enum(ORDER_STATUSES as [OrderStatus, ...OrderStatus[]]),
+ });
+ 
++export const UserOrderUpdateSchema = z.strictObject({
++  customerPhone: z.string().trim().min(5).max(40),
++  shippingAddress: z.string().trim().min(4).max(240),
++  shippingCity: z.string().trim().min(2).max(100),
++  postalCode: z.string().trim().min(2).max(24),
++  notes: z.string().trim().max(500).nullable().optional(),
++});
++
+ const INITIAL_PRODUCTS: Array<z.infer<typeof ProductCreateSchema> & { id: string; slug: string }> = [
+   {
+     id: 'prod-vlinker-ble',
+@@ -433,13 +441,20 @@ export class ShopStore {
+   }
+ 
+   updateOrderStatus(id: string, status: OrderStatus): Order | null {
+-    const existing = this.getOrder(id);
+-    if (!existing) return null;
+-    if (existing.status === status) return existing;
+-
+     const now = Date.now();
+     this.db.exec('BEGIN IMMEDIATE');
+     try {
++      const row = this.db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Row | undefined;
++      if (!row) {
++        this.db.exec('ROLLBACK');
++        return null;
++      }
++      const existing = mapOrder(row);
++      if (existing.status === status) {
++        this.db.exec('ROLLBACK');
++        return existing;
++      }
++
+       // Restore reserved stock when cancelling, or reserve again if reopening.
+       if (existing.status !== 'cancelled' && status === 'cancelled') {
+         const restock = this.db.prepare('UPDATE products SET stock = stock + ?, updated_at = ? WHERE id = ?');
+@@ -462,4 +477,73 @@ export class ShopStore {
+       throw error;
+     }
+   }
++
++  /** Allows the owning user to adjust shipping details only while the order is still pending. */
++  updateUserOrderDetails(id: string, userId: number, patch: z.infer<typeof UserOrderUpdateSchema>): Order | null {
++    const now = Date.now();
++    this.db.exec('BEGIN IMMEDIATE');
++    try {
++      const row = this.db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Row | undefined;
++      if (!row || Number(row.user_id) !== userId) {
++        this.db.exec('ROLLBACK');
++        return null;
++      }
++      const existing = mapOrder(row);
++      if (existing.status !== 'pending') {
++        throw new OrderValidationError(409, 'Delivery details can only be edited while the order is pending');
++      }
++      this.db
++        .prepare(
++          `UPDATE orders
++           SET customer_phone = ?, shipping_address = ?, shipping_city = ?, postal_code = ?, notes = ?, updated_at = ?
++           WHERE id = ? AND user_id = ?`,
++        )
++        .run(
++          patch.customerPhone,
++          patch.shippingAddress,
++          patch.shippingCity,
++          patch.postalCode,
++          patch.notes === undefined ? existing.notes : patch.notes || null,
++          now,
++          id,
++          userId,
++        );
++      this.db.exec('COMMIT');
++      return this.getOrder(id);
++    } catch (error) {
++      this.db.exec('ROLLBACK');
++      throw error;
++    }
++  }
++
++  /** Allows the owning user to cancel pending or confirmed orders safely before shipment and restocks items. */
++  cancelUserOrder(id: string, userId: number): Order | null {
++    const now = Date.now();
++    this.db.exec('BEGIN IMMEDIATE');
++    try {
++      const row = this.db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Row | undefined;
++      if (!row || Number(row.user_id) !== userId) {
++        this.db.exec('ROLLBACK');
++        return null;
++      }
++      const existing = mapOrder(row);
++      if (existing.status === 'shipped') {
++        throw new OrderValidationError(409, 'Shipped orders cannot be cancelled online');
++      }
++      if (existing.status === 'cancelled') {
++        throw new OrderValidationError(409, 'Order is already cancelled');
++      }
++
++      const restock = this.db.prepare('UPDATE products SET stock = stock + ?, updated_at = ? WHERE id = ?');
++      for (const item of existing.items) {
++        restock.run(item.quantity, now, item.productId);
++      }
++      this.db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND user_id = ?").run(now, id, userId);
++      this.db.exec('COMMIT');
++      return this.getOrder(id);
++    } catch (error) {
++      this.db.exec('ROLLBACK');
++      throw error;
++    }
++  }
+ }
+diff --git a/web-soh/src/server/utils/zip.ts b/web-soh/src/server/utils/zip.ts
+index 20077b9..5f2818c 100644
+--- a/web-soh/src/server/utils/zip.ts
++++ b/web-soh/src/server/utils/zip.ts
+@@ -4,7 +4,7 @@
+  */
+ import { readdirSync, readFileSync, statSync } from 'node:fs';
+ import path from 'node:path';
+-import { deflateRawSync } from 'node:zlib';
++import { deflateRawSync, inflateRawSync } from 'node:zlib';
+ 
+ const CRC_TABLE = (() => {
+   const table = new Uint32Array(256);
+@@ -108,6 +108,73 @@ export function buildZip(entries: ZipEntry[]): Buffer {
+   return Buffer.concat([...localChunks, centralDir, eocd]);
+ }
+ 
++/** Reads store (method 0) and deflate (method 8) ZIP archives using the central directory. */
++export function readZip(buf: Buffer, maxTotalBytes = 64 * 1024 * 1024): ZipEntry[] {
++  if (buf.length < 22) throw new Error('Invalid ZIP archive');
++
++  let eocdOffset = -1;
++  const searchStart = Math.max(0, buf.length - 65_557);
++  for (let i = buf.length - 22; i >= searchStart; i--) {
++    if (buf.readUInt32LE(i) === 0x06054b50) {
++      eocdOffset = i;
++      break;
++    }
++  }
++  if (eocdOffset === -1) throw new Error('Invalid ZIP central directory');
++
++  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
++  const centralSize = buf.readUInt32LE(eocdOffset + 12);
++  const centralOffset = buf.readUInt32LE(eocdOffset + 16);
++  if (centralOffset + centralSize > eocdOffset) throw new Error('Corrupt ZIP central directory bounds');
++
++  const entries: ZipEntry[] = [];
++  let cursor = centralOffset;
++  let totalUncompressed = 0;
++
++  for (let idx = 0; idx < totalEntries; idx++) {
++    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) {
++      throw new Error('Corrupt ZIP entry header');
++    }
++    const method = buf.readUInt16LE(cursor + 10);
++    const expectedCrc = buf.readUInt32LE(cursor + 16);
++    const compSize = buf.readUInt32LE(cursor + 20);
++    const uncompSize = buf.readUInt32LE(cursor + 24);
++    const nameLen = buf.readUInt16LE(cursor + 28);
++    const extraLen = buf.readUInt16LE(cursor + 30);
++    const commentLen = buf.readUInt16LE(cursor + 32);
++    const localOffset = buf.readUInt32LE(cursor + 42);
++
++    const entryName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
++    cursor += 46 + nameLen + extraLen + commentLen;
++
++    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) {
++      throw new Error('Corrupt ZIP local header');
++    }
++    const localNameLen = buf.readUInt16LE(localOffset + 26);
++    const localExtraLen = buf.readUInt16LE(localOffset + 28);
++    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
++    if (dataStart + compSize > buf.length) throw new Error('Truncated ZIP entry data');
++
++    totalUncompressed += uncompSize;
++    if (totalUncompressed > maxTotalBytes) throw new Error('ZIP archive exceeds maximum allowed size');
++
++    const compressed = buf.subarray(dataStart, dataStart + compSize);
++    const raw =
++      method === 0
++        ? Buffer.from(compressed)
++        : method === 8
++          ? inflateRawSync(compressed, { maxOutputLength: maxTotalBytes })
++          : (() => {
++              throw new Error(`Unsupported ZIP compression method: ${method}`);
++            })();
++
++    if (crc32(raw) !== expectedCrc) throw new Error(`CRC mismatch for ${entryName}`);
++    entries.push({ path: entryName, data: raw });
++  }
++
++  return entries;
++}
++
+ const EXCLUDE_DIRS = new Set(['node_modules', 'dist', 'data', 'certs', '.git', '.claude', '.playwright-cli']);
+ const EXCLUDE_REL_PREFIXES = ['public/downloads/', 'public/assets/aistudio/', 'test/output/'];
+ const EXCLUDE_FILES = new Set(['.env', 'metadata.json']);
+diff --git a/web-soh/src/shared/i18n/en.ts b/web-soh/src/shared/i18n/en.ts
+index c08bbed..72902b9 100644
+--- a/web-soh/src/shared/i18n/en.ts
++++ b/web-soh/src/shared/i18n/en.ts
+@@ -523,6 +523,24 @@ export const en = {
+   'shop.qty': 'Qty',
+   'shop.remove': 'Remove',
+   'shop.none': 'No products in this category right now.',
++  'account.orders': 'Orders',
++  'shop.ordersSubtitle': 'Track fulfillment and safely adjust or cancel active orders before dispatch.',
++  'shop.activeOrdersCount': '{n} active',
++  'shop.orderStep.pending': 'Pending',
++  'shop.orderStep.confirmed': 'Confirmed',
++  'shop.orderStep.shipped': 'Shipped',
++  'shop.shippingTo': 'Delivery details',
++  'shop.editDelivery': 'Edit delivery details',
++  'shop.saveDelivery': 'Save details',
++  'shop.deliveryUpdated': 'Delivery details updated.',
++  'shop.cancelOrder': 'Cancel order',
++  'shop.cancelOrderConfirm': 'Confirm cancel',
++  'shop.keepOrder': 'Keep order',
++  'shop.orderCancelled': 'Order cancelled and stock released.',
++  'shop.confirmedLockedHint': 'Order confirmed for packing — delivery details are locked, but cancellation remains open until dispatch.',
++  'shop.shippedLockedHint': 'Shipped — contact support for any post-dispatch changes.',
++  'shop.orderAgain': 'Order again',
++  'shop.viewOrdersInAccount': 'Manage orders in account',
+   'cookie.title': 'Cookie policy & privacy',
+   'cookie.body': 'We use essential cookies to keep your session secure and optional analytics cookies to measure diagnostic performance. By continuing to use this site, you agree to our use of cookies.',
+   'cookie.accept': 'Accept all',
+diff --git a/web-soh/src/shared/i18n/ro.ts b/web-soh/src/shared/i18n/ro.ts
+index 67f1663..9f590d0 100644
+--- a/web-soh/src/shared/i18n/ro.ts
++++ b/web-soh/src/shared/i18n/ro.ts
+@@ -524,6 +524,24 @@ export const ro: Record<MessageKey, string> = {
+   'shop.qty': 'Cant.',
+   'shop.remove': 'Elimină',
+   'shop.none': 'Nu există produse în această categorie momentan.',
++  'account.orders': 'Comenzi',
++  'shop.ordersSubtitle': 'Urmărește livrarea și modifică sau anulează în siguranță comenzile active înainte de expediere.',
++  'shop.activeOrdersCount': '{n} active',
++  'shop.orderStep.pending': 'În așteptare',
++  'shop.orderStep.confirmed': 'Confirmată',
++  'shop.orderStep.shipped': 'Expediată',
++  'shop.shippingTo': 'Detalii de livrare',
++  'shop.editDelivery': 'Editează livrarea',
++  'shop.saveDelivery': 'Salvează detaliile',
++  'shop.deliveryUpdated': 'Detaliile de livrare au fost actualizate.',
++  'shop.cancelOrder': 'Anulează comanda',
++  'shop.cancelOrderConfirm': 'Confirmă anularea',
++  'shop.keepOrder': 'Păstrează',
++  'shop.orderCancelled': 'Comanda a fost anulată și stocul a fost eliberat.',
++  'shop.confirmedLockedHint': 'Comandă confirmată pentru pregătire — adresa este blocată, dar o poți anula până la expediere.',
++  'shop.shippedLockedHint': 'Expediată — contactează suportul pentru modificări ulterioare.',
++  'shop.orderAgain': 'Comandă din nou',
++  'shop.viewOrdersInAccount': 'Gestionează comenzile în cont',
+   'cookie.title': 'Politica de cookie-uri și confidențialitate',
+   'cookie.body': 'Folosim cookie-uri esențiale pentru a menține sesiunea sigură și cookie-uri opționale de analiză pentru performanță. Continuând navigarea, ești de acord cu utilizarea lor.',
+   'cookie.accept': 'Acceptă tot',
+diff --git a/web-soh/test/admin.test.ts b/web-soh/test/admin.test.ts
+index 5a4edb9..b740bc9 100644
+--- a/web-soh/test/admin.test.ts
++++ b/web-soh/test/admin.test.ts
+@@ -274,4 +274,119 @@ describe('scan history', () => {
+     expect(zipRes.rawPayload.subarray(0, 2).toString()).toBe('PK');
+     await app.close();
+   });
++
++  it('creates snapshots, exports full zip and sqlite db, and restores state with a pre-restore safety snapshot', async () => {
++    const { readZip } = await import('../src/server/utils/zip');
++    const { app, admin } = await setup({ REQUIRE_CODE: 'false', ACCOUNTS: 'true' });
++
++    // Seed settings, product, report, and order before taking snapshot.
++    await app.inject({
++      method: 'PUT',
++      url: '/api/admin/settings',
++      headers: admin,
++      payload: { siteName: 'Snapshot Lab', companyName: 'Lab One', reportStorage: 'full' },
++    });
++    const codeLogin = await app.inject({ method: 'POST', url: '/api/session', headers: json, payload: { code: 'SEED-CODE-2026' } });
++    const client = { ...json, cookie: cookieOf(codeLogin) };
++    const report = await demoReport();
++    await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: report });
++
++    // Create named snapshot.
++    const created = await app.inject({
++      method: 'POST',
++      url: '/api/admin/backups',
++      headers: admin,
++      payload: { label: 'Before upgrade' },
++    });
++    expect(created.statusCode).toBe(201);
++    const snap = created.json() as { id: string; label: string; counts: { reports: number; products: number } };
++    expect(snap.label).toBe('Before upgrade');
++    expect(snap.counts.reports).toBe(1);
++    expect(snap.counts.products).toBe(4);
++
++    // Export full ZIP backup and inspect SQLite + additional JSON files.
++    const zipExport = await app.inject({
++      method: 'GET',
++      url: `/api/admin/backups/${snap.id}/download?format=zip`,
++      headers: { cookie: admin.cookie },
++    });
++    expect(zipExport.statusCode).toBe(200);
++    expect(zipExport.headers['content-type']).toBe('application/zip');
++    const entries = readZip(zipExport.rawPayload);
++    const paths = entries.map((e) => e.path);
++    expect(paths).toContain('database.sqlite');
++    expect(paths).toContain('manifest.json');
++    expect(paths).toContain('data/reports.json');
++    expect(paths).toContain('data/passports.json');
++    expect(paths).toContain('data/settings.json');
++    expect(paths).toContain('data/marketplace.json');
++
++    // Export raw SQLite DB.
++    const dbExport = await app.inject({
++      method: 'GET',
++      url: '/api/admin/backups/export?format=db',
++      headers: { cookie: admin.cookie },
++    });
++    expect(dbExport.statusCode).toBe(200);
++    expect(dbExport.rawPayload.subarray(0, 16).toString('utf8')).toBe('SQLite format 3\0');
++
++    // Mutate state after snapshot.
++    await app.inject({
++      method: 'PUT',
++      url: '/api/admin/settings',
++      headers: admin,
++      payload: { siteName: 'Mutated Name' },
++    });
++    await app.inject({
++      method: 'DELETE',
++      url: `/api/admin/reports/${report.meta.scanId}`,
++      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
++    });
++    expect(((await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { total: number }).total).toBe(0);
++
++    // Restore from snapshot -> state rolls back + creates pre-restore snapshot.
++    const restored = await app.inject({
++      method: 'POST',
++      url: `/api/admin/backups/${snap.id}/restore`,
++      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
++    });
++    expect(restored.statusCode).toBe(200);
++    const restoreBody = restored.json() as { preRestoreSnapshot: { kind: string; id: string } };
++    expect(restoreBody.preRestoreSnapshot.kind).toBe('pre-restore');
++
++    const settingsAfter = (await app.inject({ method: 'GET', url: '/api/admin/settings', headers: admin })).json() as { siteName: string };
++    expect(settingsAfter.siteName).toBe('Snapshot Lab');
++    expect(((await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { total: number }).total).toBe(1);
++
++    // Reject corrupt backup uploads cleanly.
++    const corrupt = await app.inject({
++      method: 'POST',
++      url: '/api/admin/backups/restore',
++      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream', cookie: admin.cookie },
++      payload: Buffer.from('not-a-valid-backup-file'),
++    });
++    expect(corrupt.statusCode).toBe(400);
++
++    // Upload-restore via raw SQLite DB file works after clearing settings.
++    await app.inject({ method: 'PUT', url: '/api/admin/settings', headers: admin, payload: { siteName: 'Temp Name' } });
++    const uploadedRestore = await app.inject({
++      method: 'POST',
++      url: '/api/admin/backups/restore',
++      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream', cookie: admin.cookie },
++      payload: dbExport.rawPayload,
++    });
++    expect(uploadedRestore.statusCode).toBe(200);
++    const afterUpload = (await app.inject({ method: 'GET', url: '/api/admin/settings', headers: admin })).json() as { siteName: string };
++    expect(afterUpload.siteName).toBe('Snapshot Lab');
++
++    // Delete snapshot.
++    const del = await app.inject({
++      method: 'DELETE',
++      url: `/api/admin/backups/${snap.id}`,
++      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
++    });
++    expect(del.statusCode).toBe(204);
++
++    await app.close();
++  });
+ });
+diff --git a/web-soh/test/shop.test.ts b/web-soh/test/shop.test.ts
+index c4e60b2..c5071c6 100644
+--- a/web-soh/test/shop.test.ts
++++ b/web-soh/test/shop.test.ts
+@@ -308,5 +308,146 @@ describe('marketplace storefront & admin', () => {
+ 
+     await app.close();
+   });
++
++  it('allows customers to safely update pending orders and cancel before shipment with cross-user isolation', async () => {
++    const { app, admin } = await setup({ REQUIRE_CODE: 'false', ACCOUNTS: 'true' });
++
++    const regA = await app.inject({
++      method: 'POST',
++      url: '/api/account',
++      headers: json,
++      payload: { email: 'alice@example.com', password: 'strong-password-123', name: 'Alice' },
++    });
++    const alice = { ...json, cookie: cookieOf(regA) };
++
++    const regB = await app.inject({
++      method: 'POST',
++      url: '/api/account',
++      headers: json,
++      payload: { email: 'bob@example.com', password: 'strong-password-123', name: 'Bob' },
++    });
++    const bob = { ...json, cookie: cookieOf(regB) };
++
++    const beforeStock = ((await app.inject({ method: 'GET', url: '/api/shop/products' })).json() as {
++      items: Array<{ id: string; stock: number }>;
++    }).items.find((p) => p.id === 'prod-canfd-usb')!.stock;
++
++    const place = await app.inject({
++      method: 'POST',
++      url: '/api/shop/orders',
++      headers: alice,
++      payload: {
++        customerName: 'Alice',
++        customerEmail: 'alice@example.com',
++        customerPhone: '+40711000111',
++        shippingAddress: 'Str. Initiala 1',
++        shippingCity: 'Cluj-Napoca',
++        postalCode: '400001',
++        paymentMethod: 'cod',
++        items: [{ productId: 'prod-canfd-usb', quantity: 2 }],
++      },
++    });
++    expect(place.statusCode).toBe(201);
++    const order = (place.json() as { order: { id: string; shippingAddress: string } }).order;
++
++    // Another user cannot edit or cancel Alice's order.
++    const crossEdit = await app.inject({
++      method: 'PATCH',
++      url: `/api/shop/my-orders/${order.id}`,
++      headers: bob,
++      payload: {
++        customerPhone: '+40799999999',
++        shippingAddress: 'Hack Street 9',
++        shippingCity: 'Timisoara',
++        postalCode: '300001',
++      },
++    });
++    expect(crossEdit.statusCode).toBe(404);
++    expect(
++      (await app.inject({ method: 'POST', url: `/api/shop/my-orders/${order.id}/cancel`, headers: { 'sec-fetch-site': 'same-origin', cookie: bob.cookie } })).statusCode,
++    ).toBe(404);
++
++    // While pending, Alice can update delivery details.
++    const edited = await app.inject({
++      method: 'PATCH',
++      url: `/api/shop/my-orders/${order.id}`,
++      headers: alice,
++      payload: {
++        customerPhone: '+40711222333',
++        shippingAddress: 'Bd. Eroilor 15',
++        shippingCity: 'Cluj-Napoca',
++        postalCode: '400129',
++        notes: 'Call on arrival',
++      },
++    });
++    expect(edited.statusCode).toBe(200);
++    expect((edited.json() as { order: { shippingAddress: string; notes: string } }).order).toMatchObject({
++      shippingAddress: 'Bd. Eroilor 15',
++      notes: 'Call on arrival',
++    });
++
++    // Once admin confirms the order, delivery editing is locked (409), while cancellation before shipping still works.
++    await app.inject({
++      method: 'PATCH',
++      url: `/api/admin/orders/${order.id}`,
++      headers: admin,
++      payload: { status: 'confirmed' },
++    });
++    const lockedEdit = await app.inject({
++      method: 'PATCH',
++      url: `/api/shop/my-orders/${order.id}`,
++      headers: alice,
++      payload: {
++        customerPhone: '+40711222333',
++        shippingAddress: 'Another Street 2',
++        shippingCity: 'Cluj-Napoca',
++        postalCode: '400129',
++      },
++    });
++    expect(lockedEdit.statusCode).toBe(409);
++
++    // Cancel confirmed order -> succeeds and restores reserved stock.
++    const cancelled = await app.inject({
++      method: 'POST',
++      url: `/api/shop/my-orders/${order.id}/cancel`,
++      headers: { 'sec-fetch-site': 'same-origin', cookie: alice.cookie },
++    });
++    expect(cancelled.statusCode).toBe(200);
++    expect((cancelled.json() as { order: { status: string } }).order.status).toBe('cancelled');
++
++    const afterCancelStock = ((await app.inject({ method: 'GET', url: '/api/shop/products' })).json() as {
++      items: Array<{ id: string; stock: number }>;
++    }).items.find((p) => p.id === 'prod-canfd-usb')!.stock;
++    expect(afterCancelStock).toBe(beforeStock);
++
++    // Place a second order and mark it shipped -> customer cannot cancel shipped order.
++    const place2 = await app.inject({
++      method: 'POST',
++      url: '/api/shop/orders',
++      headers: alice,
++      payload: {
++        customerName: 'Alice',
++        customerEmail: 'alice@example.com',
++        customerPhone: '+40711000111',
++        shippingAddress: 'Str. Initiala 1',
++        shippingCity: 'Cluj-Napoca',
++        postalCode: '400001',
++        paymentMethod: 'invoice',
++        items: [{ productId: 'prod-canfd-usb', quantity: 1 }],
++      },
++    });
++    const order2 = (place2.json() as { order: { id: string } }).order;
++    await app.inject({
++      method: 'PATCH',
++      url: `/api/admin/orders/${order2.id}`,
++      headers: admin,
++      payload: { status: 'shipped' },
++    });
++    expect(
++      (await app.inject({ method: 'POST', url: `/api/shop/my-orders/${order2.id}/cancel`, headers: { 'sec-fetch-site': 'same-origin', cookie: alice.cookie } })).statusCode,
++    ).toBe(409);
++
++    await app.close();
++  });
+ });
+ 

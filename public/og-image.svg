@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Sohastic EV Battery Health Diagnostics">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09090b" />
+      <stop offset="100%" stop-color="#11131a" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1e50ff" />
+      <stop offset="100%" stop-color="#4d74ff" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <rect x="0" y="0" width="1200" height="8" fill="url(#accent)" />
+  <g stroke="#1e222d" stroke-width="1">
+    <line x1="80" y1="0" x2="80" y2="630" />
+    <line x1="1120" y1="0" x2="1120" y2="630" />
+    <line x1="0" y1="90" x2="1200" y2="90" />
+    <line x1="0" y1="540" x2="1200" y2="540" />
+  </g>
+  <g transform="translate(120, 145)">
+    <rect x="0" y="0" width="44" height="44" rx="8" fill="#1e50ff" />
+    <rect x="9" y="9" width="8" height="8" rx="1" fill="#fff" />
+    <rect x="18" y="9" width="8" height="8" rx="1" fill="#fff" opacity="0.7" />
+    <rect x="27" y="9" width="8" height="8" rx="1" fill="#fff" opacity="0.45" />
+    <rect x="9" y="18" width="8" height="8" rx="1" fill="#fff" opacity="0.7" />
+    <rect x="18" y="18" width="8" height="8" rx="1" fill="#fff" />
+    <rect x="27" y="18" width="8" height="8" rx="1" fill="#fff" opacity="0.7" />
+    <rect x="9" y="27" width="8" height="8" rx="1" fill="#fff" opacity="0.45" />
+    <rect x="18" y="27" width="8" height="8" rx="1" fill="#fff" opacity="0.7" />
+    <rect x="27" y="27" width="8" height="8" rx="1" fill="#fff" />
+    <text x="62" y="31" fill="#fafafa" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.5">Sohastic</text>
+  </g>
+  <text x="120" y="265" fill="#fafafa" font-family="system-ui, -apple-system, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">EV Battery Health (SOH)</text>
+  <text x="120" y="330" fill="#a1a1aa" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="500">Direct browser diagnostics over Web Bluetooth &amp; Web Serial OBD-II</text>
+  <g transform="translate(120, 390)">
+    <rect x="0" y="0" width="960" height="106" rx="10" fill="#111116" stroke="#26262e" stroke-width="1.5" />
+    <text x="34" y="42" fill="#71717a" font-family="monospace" font-size="16">STATE OF HEALTH</text>
+    <text x="34" y="82" fill="#10b981" font-family="monospace" font-size="34" font-weight="700">94.8% · GOOD</text>
+    <line x1="330" y1="22" x2="330" y2="84" stroke="#26262e" stroke-width="1.5" />
+    <text x="364" y="42" fill="#71717a" font-family="monospace" font-size="16">CELL BALANCE</text>
+    <text x="364" y="82" fill="#fafafa" font-family="monospace" font-size="30" font-weight="700">8 mV delta</text>
+    <line x1="630" y1="22" x2="630" y2="84" stroke="#26262e" stroke-width="1.5" />
+    <text x="664" y="42" fill="#71717a" font-family="monospace" font-size="16">SUPPORTED EVS</text>
+    <text x="664" y="82" fill="#fafafa" font-family="monospace" font-size="24" font-weight="700">Tesla · Hyundai · Kia · VW · Leaf</text>
+  </g>
+  <text x="120" y="585" fill="#71717a" font-family="monospace" font-size="18">https://sohastic.com</text>
+</svg>

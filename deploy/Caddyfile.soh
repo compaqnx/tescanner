@@ -1,0 +1,18 @@
+
+# --- SOH web scanner (web-soh) -------------------------------------------------
+# Append to /home/sxn/urban/backend/infra/load-balancing/Caddyfile.
+# The app sets its own CSP, frame and permission headers, so none are added here.
+soh.doturban.app {
+	reverse_proxy soh-web:8787 {
+		health_uri /api/health
+		health_interval 30s
+	}
+	encode zstd gzip
+	header -Server
+	log {
+		output file /data/logs/caddy-soh-access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
