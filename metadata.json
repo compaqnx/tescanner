@@ -1,0 +1,6 @@
+{
+  "name": "TeScanner EV Health",
+  "description": "Browser-based EV battery state-of-health scanner (Web Bluetooth / Web Serial OBD adapters) with PDF diagnostic reports, account garage, and battery passports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

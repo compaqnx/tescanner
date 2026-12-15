@@ -1,0 +1,279 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f6f7f9;
+  --surface-3: #ebedf2;
+  --text: #0a0a0c;
+  --text-2: #4b5563;
+  --text-3: #6b7280;
+  --border: #e5e7eb;
+  --border-strong: #cbd5e1;
+  --line: #e5e7eb;
+  --accent: #1e50ff;
+  --accent-hover: #173fd1;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(30, 80, 255, 0.09);
+  --ink-btn-bg: #0a0a0c;
+  --ink-btn-hover: #27272a;
+  --ink-btn-text: #ffffff;
+  --good: #059669;
+  --good-soft: rgba(5, 150, 105, 0.09);
+  --watch: #d97706;
+  --watch-soft: rgba(217, 119, 6, 0.1);
+  --bad: #dc2626;
+  --bad-soft: rgba(220, 38, 38, 0.09);
+  --info: #1e50ff;
+  --info-soft: rgba(30, 80, 255, 0.08);
+  --shadow-sm: 0 1px 2px rgba(10, 10, 12, 0.04);
+  --shadow: 0 8px 24px rgba(10, 10, 12, 0.06), 0 1px 2px rgba(10, 10, 12, 0.04);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-theme='dark'],
+:root.dark {
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-2: #18181c;
+  --surface-3: #24242b;
+  --text: #fafafa;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --border: #26262e;
+  --border-strong: #3f3f46;
+  --line: #26262e;
+  --accent: #4d74ff;
+  --accent-hover: #6d8cff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(77, 116, 255, 0.15);
+  --ink-btn-bg: #fafafa;
+  --ink-btn-hover: #e4e4e7;
+  --ink-btn-text: #09090b;
+  --good: #10b981;
+  --good-soft: rgba(16, 185, 129, 0.14);
+  --watch: #f59e0b;
+  --watch-soft: rgba(245, 158, 11, 0.14);
+  --bad: #f43f5e;
+  --bad-soft: rgba(244, 63, 94, 0.14);
+  --info: #4d74ff;
+  --info-soft: rgba(77, 116, 255, 0.14);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.surface-inset {
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.input-control {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: 0.9375rem;
+  transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.input-control:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.input-control:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 40px;
+  padding: 0.55rem 1.05rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-base:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-base:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Primary action driven by the Admin dominant color */
+.btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid transparent;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+/* High-contrast Swiss ink button matching screenshot hero primary button */
+.btn-ink {
+  background-color: var(--ink-btn-bg);
+  color: var(--ink-btn-text);
+  border: 1px solid transparent;
+}
+
+.btn-ink:hover:not(:disabled) {
+  background-color: var(--ink-btn-hover);
+}
+
+.btn-secondary {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-2);
+  border-color: color-mix(in srgb, var(--text-3) 45%, transparent);
+}
+
+.btn-danger {
+  background-color: var(--bad-soft);
+  color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: var(--bad);
+  color: #ffffff;
+  border-color: var(--bad);
+}
+
+@keyframes pulse-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-ring {
+  animation: pulse-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin-ring {
+    animation: none;
+  }
+}
+
+/* OpenStreetMap Leaflet integration */
+.soh-osm-map .leaflet-container {
+  background-color: var(--surface-2);
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+.soh-osm-map .leaflet-control-zoom a {
+  background-color: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.soh-osm-map .leaflet-control-zoom a:hover {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.soh-osm-map .leaflet-control-attribution {
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.soh-osm-map .leaflet-control-attribution a {
+  color: var(--text-2);
+}
+
+.soh-osm-tooltip {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.soh-osm-tooltip::before {
+  border-top-color: var(--border);
+}
+

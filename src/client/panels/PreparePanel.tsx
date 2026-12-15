@@ -1,0 +1,233 @@
+import type { MessageKey } from '../../shared/i18n';
+import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
+import { usePreferences } from '../app/preferences';
+import { Banner, Card, Icon, StatusText } from '../components/ui';
+import { VehicleBrandLogo } from '../components/VehicleBrandLogo';
+
+export interface Compat {
+  secure: boolean;
+  bluetooth: boolean;
+  serial: boolean;
+  wakeLock: boolean;
+  ios: boolean;
+}
+
+export function detectCompat(): Compat {
+  const ua = navigator.userAgent;
+  return {
+    secure: window.isSecureContext,
+    bluetooth: 'bluetooth' in navigator,
+    serial: 'serial' in navigator,
+    wakeLock: 'wakeLock' in navigator,
+    ios: /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1),
+  };
+}
+
+const STATUS_TONE = { verified: 'good', community: 'info', experimental: 'watch' } as const;
+
+interface Props {
+  compat: Compat;
+  profile: ProfileId | 'auto';
+  onProfile(profile: ProfileId | 'auto'): void;
+  capacity: number | null;
+  onCapacity(capacity: number | null): void;
+  onContinue(): void;
+}
+
+export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity, onContinue }: Props) {
+  const { t, locale } = usePreferences();
+  const info = profile === 'auto' ? undefined : getProfileInfo(profile);
+  const usable = compat.secure && (compat.bluetooth || compat.serial);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left column: Pre-scan checklist + Browser readiness */}
+      <div className="lg:col-span-5 space-y-6">
+        <Card title={t('prepare.title')} subtitle={t('prepare.checklist')} icon="car">
+          <ol className="space-y-3.5">
+            {(['prepare.item1', 'prepare.item2', 'prepare.item3', 'prepare.item4'] as MessageKey[]).map((key, i) => (
+              <li key={key} className="flex items-start gap-3 text-sm text-[var(--text-2)] leading-relaxed">
+                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold mono text-[var(--text)]">
+                  {i + 1}
+                </span>
+                <span>{t(key)}</span>
+              </li>
+            ))}
+          </ol>
+
+          <Banner kind="info" icon="eye" title={t('focus.title')} className="mt-5">
+            {t('focus.body')}
+          </Banner>
+        </Card>
+
+        <Card title={t('compat.title')} icon="globe">
+          <ul className="divide-y divide-[var(--border)]">
+            {(
+              [
+                ['compat.secure', compat.secure],
+                ['compat.bluetooth', compat.bluetooth],
+                ['compat.serial', compat.serial],
+                ['compat.wakeLock', compat.wakeLock],
+              ] as Array<[MessageKey, boolean]>
+            ).map(([key, ok]) => (
+              <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+                <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
+                <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
+              </li>
+            ))}
+          </ul>
+
+          {!usable && (
+            <Banner kind="warn" icon="alert" className="mt-4">
+              {compat.ios ? t('compat.ios') : t('compat.unsupported')}
+            </Banner>
+          )}
+        </Card>
+      </div>
+
+      {/* Right column: Vehicle profile & pack configuration */}
+      <div className="lg:col-span-7 space-y-6">
+        <Card title={t('prepare.vehicle')} icon="battery">
+          <div className="space-y-5">
+            <div>
+              <label htmlFor="profile" className="block text-sm font-medium text-[var(--text-2)] mb-2">
+                {t('prepare.vehicle')}
+              </label>
+              <select
+                id="profile"
+                className="input-control"
+                value={profile}
+                onChange={(event) => {
+                  onProfile(event.target.value as ProfileId | 'auto');
+                  onCapacity(null);
+                }}
+              >
+                <option value="auto">{t('prepare.vehicle.auto')}</option>
+                {PROFILES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.make === 'Any' ? p.name : `${p.make} — ${p.name}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Quick interactive vehicle cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onProfile('auto');
+                  onCapacity(null);
+                }}
+                className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
+                  profile === 'auto'
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
+                }`}
+              >
+                <VehicleBrandLogo id="auto" active={profile === 'auto'} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
+                  <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">Hyundai · Kia · Nissan · OBD-II</div>
+                </div>
+              </button>
+
+              {PROFILES.map((p) => {
+                const selected = profile === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      onProfile(p.id);
+                      onCapacity(null);
+                    }}
+                    className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
+                    }`}
+                  >
+                    <VehicleBrandLogo id={p.id} active={selected} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[var(--text)] truncate">
+                        {p.make === 'Any' ? p.name : p.make}
+                      </div>
+                      <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">
+                        {p.name}
+                        {p.years ? ` · ${p.years}` : ''}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {info && (
+              <div className="surface-inset p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <VehicleBrandLogo id={info.id} size="sm" />
+                    <div className="text-sm font-semibold text-[var(--text)] min-w-0">
+                      {info.make === 'Any' ? info.name : `${info.make} — ${info.name}`}
+                      {info.years && <span className="font-normal text-[var(--text-2)]"> · {info.years}</span>}
+                    </div>
+                  </div>
+                  <StatusText tone={STATUS_TONE[info.status]}>
+                    {t(`prepare.supportStatus.${info.status}` as MessageKey)}
+                  </StatusText>
+                </div>
+
+                <div>
+                  <div className="text-xs font-medium text-[var(--text-3)] mb-2">{t('prepare.coverage')}</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5">
+                    {info.coverage.map((key) => (
+                      <div key={key} className="flex items-center gap-1.5 text-xs text-[var(--text)]">
+                        <span className="text-[var(--good)]">
+                          <Icon name="check" size={13} />
+                        </span>
+                        <span>{t(`coverage.${key}` as MessageKey)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {info.note && <p className="text-xs text-[var(--text-2)] leading-relaxed">{info.note}</p>}
+              </div>
+            )}
+
+            {info && info.capacitiesKwh.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor="capacity" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('prepare.capacity')}
+                </label>
+                <select
+                  id="capacity"
+                  className="input-control"
+                  value={capacity ?? ''}
+                  onChange={(event) => onCapacity(event.target.value ? Number(event.target.value) : null)}
+                >
+                  <option value="">{t('prepare.capacity.auto')}</option>
+                  {info.capacitiesKwh.map((kwh) => (
+                    <option key={kwh} value={kwh}>
+                      {kwh.toLocaleString(locale)} kWh
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-[var(--text-3)]">{t('prepare.capacity.hint')}</p>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <div className="flex justify-end">
+          <button type="button" className="btn-base btn-primary !min-h-[46px] !px-6 text-base w-full sm:w-auto" onClick={onContinue}>
+            {t('common.continue')}
+            <Icon name="play" size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
