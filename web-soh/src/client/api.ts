@@ -269,6 +269,8 @@ export const myCars = () => call<{ items: CarRow[] }>('GET', '/api/account/cars'
 
 export const deleteMyReport = (id: string) => call<void>('DELETE', `/api/account/reports/${encodeURIComponent(id)}`);
 
+export const myReport = (id: string) => call<{ id: string; report: ScanReport }>('GET', `/api/account/reports/${encodeURIComponent(id)}`);
+
 export const myReportPdfUrl = (id: string) => `/api/account/reports/${encodeURIComponent(id)}/pdf`;
 
 export const myPassports = () => call<{ items: Passport[] }>('GET', '/api/account/passports');

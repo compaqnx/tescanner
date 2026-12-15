@@ -30,6 +30,7 @@ import {
 import { usePreferences } from '../app/preferences';
 import { PassportLink } from '../components/PassportLink';
 import { CarHistory } from './CarHistory';
+import { StickerButton } from './StickerButton';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
@@ -465,6 +466,7 @@ function CarsTab({
                     {t('account.downloadPdf')}
                   </a>
                 )}
+                {report.stored && <StickerButton reportId={report.id} />}
                 <button
                   type="button"
                   className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"

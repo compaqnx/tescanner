@@ -15,6 +15,7 @@
  *   POST   /api/account/verify          confirm the e-mail address
  *   POST   /api/account/verify/resend   send the confirmation again
  *   GET    /api/account/reports         the signed-in person's scans
+ *   GET    /api/account/reports/:id     one stored report (to redraw its summary sticker)
  *   GET    /api/account/reports/:id/pdf download one of them again
  *   DELETE /api/account/reports/:id     delete one of them
  *   GET    /api/account/cars            their cars, newest scan first
@@ -322,6 +323,16 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
       .header('Content-Disposition', `attachment; filename="battery-report-${vinPart}-${report.meta.createdAt.slice(0, 10)}.pdf"`)
       .header('Cache-Control', 'no-store')
       .send(rendered.pdf);
+  });
+
+  // The stored report itself, so the browser can draw the summary sticker again.
+  app.get('/api/account/reports/:id', { preHandler: requireUser }, async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const record = store.reports.get(id);
+    if (!record || record.userId !== userOf(request).id) return reply.code(404).send({ error: 'not found' });
+    const report = store.reports.getReport(id);
+    if (!report) return reply.code(404).send({ error: 'report not stored' });
+    return reply.header('Cache-Control', 'no-store').send({ id, report });
   });
 
   app.delete('/api/account/reports/:id', { preHandler: requireUser }, async (request, reply) => {

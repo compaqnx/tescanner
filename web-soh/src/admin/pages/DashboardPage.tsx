@@ -84,6 +84,7 @@ export function DashboardPage() {
             visits={s.visits}
             traffic={traffic}
             onTrafficChange={setTraffic}
+            days={days}
             mapApiKey={s.mapApiKey}
             mapTileUrl={s.mapTileUrl}
           />

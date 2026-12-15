@@ -45,6 +45,22 @@ describe('automated browsers', () => {
     };
     expect(stats.visits.totals).toMatchObject({ visitors: 2, humanVisitors: 1, botVisitors: 1 });
     expect(stats.visits.bots).toEqual([expect.objectContaining({ label: 'Automated browser', kind: 'headless', visitors: 1 })]);
+
+    // The visitor list behind the daily chart: per day, filterable, admin only, no IP.
+    const today = new Date().toISOString().slice(0, 10);
+    type VisitList = { total: number; items: Array<Record<string, unknown>> };
+    const all = (await app.inject({ method: 'GET', url: `/api/admin/visits?day=${today}`, headers: admin })).json() as VisitList;
+    expect(all.total).toBe(2);
+    const bots = (await app.inject({ method: 'GET', url: `/api/admin/visits?day=${today}&traffic=bot`, headers: admin })).json() as VisitList;
+    expect(bots.items).toEqual([
+      expect.objectContaining({ isBot: true, botLabel: 'Automated browser', botKind: 'headless', device: 'desktop', pageViews: 1 }),
+    ]);
+    const humans = (await app.inject({ method: 'GET', url: '/api/admin/visits?days=7&traffic=human', headers: admin })).json() as VisitList;
+    expect(humans.items).toEqual([expect.objectContaining({ isBot: false, source: 'Direct', sourceCategory: 'direct', kind: 'visitor' })]);
+    expect(String(humans.items[0]!.visitorId)).toHaveLength(8);
+    expect(JSON.stringify(all)).not.toMatch(/127\.0\.0\.1|"ip"/);
+    expect((await app.inject({ method: 'GET', url: '/api/admin/visits?day=not-a-day', headers: admin })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/admin/visits', headers: jsonHeaders })).statusCode).toBe(401);
     await app.close();
   });
 });

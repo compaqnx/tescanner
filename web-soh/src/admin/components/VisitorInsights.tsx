@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TrafficFilter, VisitLocationStat, VisitStats } from '../../server/store/visits';
 import { usePreferences } from '../../client/app/preferences';
 import { Card, Icon } from '../../client/components/ui';
-import { fmtDuration, fmtNumber } from '../format';
+import { countryName, fmtDuration, fmtNumber } from '../format';
 import { useAdminT } from '../i18n';
+import { VisitorList, type VisitorListScope } from './VisitorList';
 
 /** Fallback country centroids when only country/timezone is resolved (no city coords). */
 const COUNTRY_COORDS: Record<string, [number, number]> = {
@@ -82,15 +83,6 @@ const COUNTRY_COORDS: Record<string, [number, number]> = {
   KE: [-0.02, 37.91],
 };
 
-function countryName(locale: 'en' | 'ro', code: string, fallbackUnknown: string): string {
-  if (!code || code === 'UN') return fallbackUnknown;
-  try {
-    const dn = new Intl.DisplayNames([locale === 'ro' ? 'ro-RO' : 'en-GB'], { type: 'region' });
-    return dn.of(code) || code;
-  } catch {
-    return code;
-  }
-}
 
 function locationKey(loc: Pick<VisitLocationStat, 'country' | 'region' | 'city'>): string {
   return `${loc.country}|${loc.region ?? ''}|${loc.city ?? ''}`;
@@ -119,16 +111,20 @@ export function VisitorInsights({
   onTrafficChange,
   mapApiKey,
   mapTileUrl,
+  days = 30,
 }: {
   visits: VisitStats;
   traffic?: TrafficFilter;
   onTrafficChange?: (next: TrafficFilter) => void;
   mapApiKey?: string;
   mapTileUrl?: string;
+  /** The dashboard period, used when the visitor list opens for the whole period. */
+  days?: number;
 }) {
   const t = useAdminT();
   const { locale, theme } = usePreferences();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [listScope, setListScope] = useState<VisitorListScope | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -398,6 +394,7 @@ export function VisitorInsights({
 
   return (
     <div className="space-y-6">
+      {listScope && <VisitorList scope={listScope} onClose={() => setListScope(null)} />}
       <Card
         title={t('dash.visits')}
         icon="eye"
@@ -443,23 +440,35 @@ export function VisitorInsights({
         <div className="space-y-5">
           {/* Top-line visitor behavioral & engagement metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pb-4 border-b border-[var(--border)]">
-            <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-3)]">
+            <button
+              type="button"
+              onClick={() => setListScope({ days, traffic: 'human' })}
+              title={t('visits.openList')}
+              className="text-left rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 hover:border-[var(--good)] transition-colors"
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-[var(--text-3)]">
                 {t('dash.humanVisitors')}
+                <Icon name="list" size={12} />
               </div>
               <div className="mt-1 text-lg font-bold mono tabular-nums text-[var(--good)]">
                 {fmtNumber(locale, visits.breakdown.humanVisitors)}
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-3)]">
+            <button
+              type="button"
+              onClick={() => setListScope({ days, traffic: 'bot' })}
+              title={t('visits.openList')}
+              className="text-left rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 hover:border-[var(--watch)] transition-colors"
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-[var(--text-3)]">
                 {t('dash.botVisitors')}
+                <Icon name="list" size={12} />
               </div>
               <div className="mt-1 text-lg font-bold mono tabular-nums text-[var(--watch)]">
                 {fmtNumber(locale, visits.breakdown.botVisitors)}
               </div>
-            </div>
+            </button>
 
             <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5">
               <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-3)]">
@@ -524,7 +533,22 @@ export function VisitorInsights({
                   const x = i * slot + (slot - bar) / 2;
                   const dwellLabel = day.avgDurationSec > 0 ? ` · ${fmtDuration(day.avgDurationSec)}` : '';
                   return (
-                    <g key={day.date}>
+                    <g
+                      key={day.date}
+                      role="button"
+                      tabIndex={day.visitors > 0 ? 0 : -1}
+                      aria-label={`${day.date}: ${fmtNumber(locale, day.visitors)} ${t('dash.visitors').toLowerCase()}`}
+                      style={{ cursor: day.visitors > 0 ? 'pointer' : 'default' }}
+                      onClick={() => day.visitors > 0 && setListScope({ day: day.date, days, traffic })}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && day.visitors > 0) {
+                          e.preventDefault();
+                          setListScope({ day: day.date, days, traffic });
+                        }
+                      }}
+                    >
+                      {/* Full-height hit area so short bars are easy to click. */}
+                      <rect x={i * slot} y={0} width={slot} height={chartHeight} fill="transparent" />
                       <title>
                         {`${day.date}: ${fmtNumber(locale, day.visitors)} ${t('dash.visitors').toLowerCase()} · ${fmtNumber(locale, day.scanned)} ${t('dash.legend.scans').toLowerCase()}${dwellLabel}`}
                       </title>
@@ -560,6 +584,7 @@ export function VisitorInsights({
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-xs bg-[var(--accent)]" /> {t('dash.visitorsScanned')}
               </span>
+              <span className="ml-auto text-[var(--text-3)]">{t('visits.chartHint')}</span>
             </div>
           </div>
         </div>

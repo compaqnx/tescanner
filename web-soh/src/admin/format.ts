@@ -38,3 +38,14 @@ export const fromDateInput = (value: string): number | null => {
   const [y, m, d] = value.split('-').map(Number);
   return new Date(y!, m! - 1, d!, 23, 59, 59).getTime();
 };
+
+/** Localized country name for an ISO code (UN / empty = unknown). */
+export function countryName(locale: 'en' | 'ro', code: string, fallbackUnknown: string): string {
+  if (!code || code === 'UN') return fallbackUnknown;
+  try {
+    const dn = new Intl.DisplayNames([locale === 'ro' ? 'ro-RO' : 'en-GB'], { type: 'region' });
+    return dn.of(code) || code;
+  } catch {
+    return code;
+  }
+}

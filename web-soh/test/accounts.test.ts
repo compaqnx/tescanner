@@ -94,7 +94,16 @@ describe('visitors and accounts', () => {
     const again = await app.inject({ method: 'GET', url: `/api/account/reports/${history.items[0]!.id}/pdf`, headers: user });
     expect(again.statusCode).toBe(200);
 
-    const cars = (await app.inject({ method: 'GET', url: '/api/account/cars', headers: user })).json() as { items: Array<{ vin: string; scans: number }> };
+    // The stored report itself, for redrawing the summary sticker: only for its owner.
+    const id = history.items[0]!.id;
+    const stored = await app.inject({ method: 'GET', url: `/api/account/reports/${id}`, headers: user });
+    expect(stored.statusCode).toBe(200);
+    expect(stored.json()).toMatchObject({ id, report: { vehicle: { vin: '5YJSA1E26HF000000' } } });
+    const stranger = await signUp(app, 'someone-else@example.com');
+    expect((await app.inject({ method: 'GET', url: `/api/account/reports/${id}`, headers: stranger })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/api/account/reports/${id}`, headers: json })).statusCode).toBe(401);
+
+    const cars =(await app.inject({ method: 'GET', url: '/api/account/cars', headers: user })).json() as { items: Array<{ vin: string; scans: number }> };
     expect(cars.items).toEqual([expect.objectContaining({ vin: '5YJSA1E26HF000000', scans: 1 })]);
     await app.close();
   });

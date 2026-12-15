@@ -317,6 +317,7 @@ export const ro: Record<MessageKey, string> = {
   'account.scans': '{n} scanări',
   'account.lastScan': 'Ultima scanare: {date}',
   'account.downloadPdf': 'PDF',
+  'account.downloadSticker': 'Autocolant',
   'account.deleteScan': 'Șterge scanarea',
   'account.deleteScanConfirm': 'Ștergi această scanare?',
   'account.error.state': 'Autentificarea nu a putut fi finalizată. Încearcă din nou.',

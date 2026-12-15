@@ -8,7 +8,7 @@ import type { Settings } from '../server/store/settings';
 import type { Order, OrderStatus, Product, ProductCategory, ProductImageKey } from '../shared/shop';
 import type { Stats } from '../server/store/stats';
 import type { UserRecord } from '../server/store/users';
-import type { TrafficFilter, VisitStats } from '../server/store/visits';
+import type { TrafficFilter, VisitRow, VisitStats } from '../server/store/visits';
 import type { ShopPricingContext } from '../server/utils/fx';
 
 export type {
@@ -119,6 +119,9 @@ export const adminApi = {
         mapTileUrl?: string;
       }
     >('GET', `/stats${query({ days, traffic })}`),
+
+  visits: (params: { day?: string; days?: number; traffic?: TrafficFilter; limit?: number; offset?: number }) =>
+    call<{ items: VisitRow[]; total: number }>('GET', `/visits${query(params)}`),
 
   users: (params: { q?: string; limit?: number; offset?: number }) => call<{ items: AdminUser[]; total: number }>('GET', `/users${query(params)}`),
   setUserBlocked: (id: number, blocked: boolean) => call<AdminUser>('PATCH', `/users/${id}`, { blocked }),

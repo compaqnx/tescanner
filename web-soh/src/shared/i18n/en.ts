@@ -316,6 +316,7 @@ export const en = {
   'account.scans': '{n} scans',
   'account.lastScan': 'Last scan: {date}',
   'account.downloadPdf': 'PDF',
+  'account.downloadSticker': 'Sticker',
   'account.deleteScan': 'Delete this scan',
   'account.deleteScanConfirm': 'Delete this scan?',
   'account.error.state': 'The sign-in could not be completed. Please try again.',

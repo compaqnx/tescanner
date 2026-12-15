@@ -187,6 +187,21 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         };
       });
 
+      admin.get('/visits', async (request, reply) => {
+        const parsed = z
+          .object({
+            day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            days: z.coerce.number().int().min(1).max(365).optional(),
+            traffic: z.enum(['all', 'human', 'bot']).optional(),
+            limit: z.coerce.number().int().min(1).max(500).optional(),
+            offset: z.coerce.number().int().min(0).optional(),
+          })
+          .safeParse(request.query);
+        if (!parsed.success) return reply.code(400).send({ error: 'invalid query' });
+        const query = parsed.data;
+        return store.visits.list({ day: query.day, days: query.days, filter: query.traffic, limit: query.limit, offset: query.offset });
+      });
+
       // ------------------------------------------------------------- accounts
 
       admin.get('/users', async (request) => {

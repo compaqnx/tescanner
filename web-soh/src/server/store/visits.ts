@@ -57,6 +57,38 @@ export interface VisitSourceStat {
   sharePct: number;
 }
 
+/** One visitor on one day, for the admin's visitor list. */
+export interface VisitRow {
+  day: string;
+  /** Short form of the daily, non-reversible visitor key (no IP is stored). */
+  visitorId: string;
+  kind: VisitorKind;
+  firstAt: number;
+  lastAt: number;
+  durationSec: number;
+  pageViews: number;
+  scans: number;
+  reports: number;
+  isBot: boolean;
+  botKind: BotKind | null;
+  botLabel: string | null;
+  source: string;
+  sourceCategory: TrafficSourceCategory;
+  device: DeviceKind;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+}
+
+export interface VisitListQuery {
+  /** One day (YYYY-MM-DD); otherwise the last `days` days. */
+  day?: string;
+  days?: number;
+  filter?: TrafficFilter;
+  limit?: number;
+  offset?: number;
+}
+
 export interface VisitBotStat {
   label: string;
   kind: BotKind;
@@ -495,6 +527,65 @@ export class VisitLog {
         code: Number(totals.kindCode ?? 0),
       },
     };
+  }
+
+  /** Individual visitor rows, newest activity first. */
+  list(query: VisitListQuery = {}, now = Date.now()): { items: VisitRow[]; total: number } {
+    const filter: TrafficFilter = query.filter === 'human' || query.filter === 'bot' ? query.filter : 'all';
+    const limit = Math.min(Math.max(Math.trunc(query.limit ?? 100), 1), 500);
+    const offset = Math.max(Math.trunc(query.offset ?? 0), 0);
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (query.day && /^\d{4}-\d{2}-\d{2}$/.test(query.day)) {
+      where.push('day = ?');
+      params.push(query.day);
+    } else {
+      const days = Math.min(Math.max(Math.trunc(query.days ?? 30), 1), 365);
+      where.push('day >= ?');
+      params.push(new Date(now - (days - 1) * 86_400_000).toISOString().slice(0, 10));
+    }
+    if (filter !== 'all') where.push(filter === 'bot' ? 'is_bot = 1' : 'is_bot = 0');
+    const clause = `WHERE ${where.join(' AND ')}`;
+
+    const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM visits ${clause}`).get(...params) as { n: number }).n ?? 0);
+    const rows = this.db
+      .prepare(
+        `SELECT day, visitor, kind, first_at, last_at, duration_ms, page_views, scans, reports, is_bot, bot_kind, bot_label,
+                source, source_category, device, country, region, city
+         FROM visits ${clause}
+         ORDER BY last_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset);
+
+    const items = rows.map((row): VisitRow => {
+      const isBot = Number(row.is_bot) === 1;
+      const kind = String(row.kind);
+      const device = String(row.device) as DeviceKind;
+      const category = String(row.source_category) as TrafficSourceCategory;
+      const botKind = row.bot_kind ? (String(row.bot_kind) as BotKind) : null;
+      return {
+        day: String(row.day),
+        visitorId: String(row.visitor).slice(0, 8),
+        kind: kind === 'user' || kind === 'code' ? kind : 'visitor',
+        firstAt: Number(row.first_at),
+        lastAt: Number(row.last_at),
+        durationSec: Math.round(Number(row.duration_ms ?? 0) / 1000),
+        pageViews: Number(row.page_views ?? 0),
+        scans: Number(row.scans ?? 0),
+        reports: Number(row.reports ?? 0),
+        isBot,
+        botKind: isBot ? (botKind && VALID_BOT_KINDS.has(botKind) ? botKind : 'bot') : null,
+        botLabel: isBot && row.bot_label ? String(row.bot_label) : null,
+        source: row.source ? String(row.source) : 'Direct',
+        sourceCategory: VALID_SOURCE_CATEGORIES.has(category) ? category : 'direct',
+        device: VALID_DEVICES.has(device) ? device : 'unknown',
+        country: row.country ? String(row.country) : null,
+        region: row.region ? String(row.region) : null,
+        city: row.city ? String(row.city) : null,
+      };
+    });
+    return { items, total };
   }
 
   purge(olderThanDay: string): number {
