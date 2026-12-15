@@ -25,7 +25,7 @@ export const ProductCreateSchema = z.strictObject({
   description: z.string().trim().min(2).max(2000),
   category: z.enum(PRODUCT_CATEGORIES as [ProductCategory, ...ProductCategory[]]),
   priceCents: z.number().int().min(100).max(5_000_000),
-  currency: z.enum(['EUR', 'USD', 'RON']).default('EUR'),
+  currency: z.enum(['EUR', 'RON']).default('EUR'),
   stock: z.number().int().min(0).max(100_000),
   imageKey: z.enum(PRODUCT_IMAGE_KEYS as [ProductImageKey, ...ProductImageKey[]]).nullable().optional(),
   imageDataUrl: z
@@ -367,7 +367,7 @@ export class ShopStore {
     const eurToRonRate =
       typeof pricing.eurToRonRate === 'number' && Number.isFinite(pricing.eurToRonRate) && pricing.eurToRonRate > 0
         ? pricing.eurToRonRate
-        : 4.98;
+        : 5.35;
     const shippingFeeEurCents = Math.max(0, Math.round(pricing.shippingFeeEurCents ?? 0));
     const freeShippingMinEurCents = Math.max(0, Math.round(pricing.freeShippingMinEurCents ?? 0));
 

@@ -178,7 +178,7 @@ export const adminApi = {
     description: string;
     category: ProductCategory;
     priceCents: number;
-    currency: 'EUR' | 'USD' | 'RON';
+    currency: 'EUR' | 'RON';
     stock: number;
     imageKey?: ProductImageKey | null;
     imageDataUrl?: string | null;
@@ -193,7 +193,7 @@ export const adminApi = {
       description: string;
       category: ProductCategory;
       priceCents: number;
-      currency: 'EUR' | 'USD' | 'RON';
+      currency: 'EUR' | 'RON';
       stock: number;
       imageKey: ProductImageKey | null;
       imageDataUrl: string | null;

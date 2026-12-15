@@ -90,7 +90,7 @@ export function convertMoneyCents(
   eurToRonRate: number,
 ): number {
   const from = (fromCurrency || 'EUR').toUpperCase();
-  const rate = Number.isFinite(eurToRonRate) && eurToRonRate > 0 ? eurToRonRate : 4.98;
+  const rate = Number.isFinite(eurToRonRate) && eurToRonRate > 0 ? eurToRonRate : 5.35;
   if (from === toCurrency) return Math.round(amountCents);
   if (from === 'EUR' && toCurrency === 'RON') return Math.round(amountCents * rate);
   if (from === 'RON' && toCurrency === 'EUR') return Math.round(amountCents / rate);

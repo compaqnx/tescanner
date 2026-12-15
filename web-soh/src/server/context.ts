@@ -44,6 +44,8 @@ export interface VisitAction {
   hasGclid?: boolean;
   hasFbclid?: boolean;
   hasMsclkid?: boolean;
+  /** The page reported navigator.webdriver: a real browser driven by automation. */
+  automated?: boolean;
 }
 
 export interface Context {
@@ -150,7 +152,13 @@ export function createContext(config: Config, store: Store): Context {
         const ua = String(request.headers['user-agent'] ?? '');
         const day = visitorDay();
         const key = visitorKey(secret, day, request.ip, ua);
-        const traffic = classifyTraffic(ua);
+        const uaTraffic = classifyTraffic(ua);
+        // Headless / automated browsers often send a normal Chrome user agent,
+        // but navigator.webdriver (reported by the page) still gives them away.
+        const traffic =
+          action?.automated && !uaTraffic.isBot
+            ? { isBot: true, botKind: 'headless' as const, botLabel: 'Automated browser' }
+            : uaTraffic;
         const sourceInfo = classifyTrafficSource({
           referrer: action?.ref ?? (typeof request.headers.referer === 'string' ? request.headers.referer : null),
           utmSource: action?.utmSource,

@@ -71,7 +71,7 @@ export function ShopPage({
   }, [session.user, lastOrder]);
 
   const filtered = category === 'all' ? products : products.filter((p) => p.category === category);
-  const eurToRonRate = shopConfig?.eurToRonRate ?? 4.98;
+  const eurToRonRate = shopConfig?.eurToRonRate ?? 5.35;
   const shippingFeeEurCents = shopConfig?.shippingFeeEurCents ?? 1200;
   const freeShippingMinEurCents = shopConfig?.freeShippingMinEurCents ?? 15000;
 

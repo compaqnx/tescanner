@@ -47,7 +47,7 @@ export const SettingsSchema = z.strictObject({
   /** Exchange rate mode for EUR -> RON storefront conversion: 'auto' (BNR/ECB) or 'manual'. */
   fxMode: z.enum(['auto', 'manual']).default('auto'),
   /** Manual EUR -> RON rate (used when fxMode is 'manual' or as offline fallback). */
-  fxManualEurToRon: z.number().min(2).max(20).default(4.98),
+  fxManualEurToRon: z.number().min(2).max(20).default(5.35),
   /** Base shipping fee in EUR cents (0 = free shipping on all orders). */
   shopShippingFeeCents: z.number().int().min(0).max(500_000).default(1200),
   /** Minimum subtotal in EUR cents for free shipping (0 = always charge shipping fee when > 0). */

@@ -8,9 +8,13 @@ import type { Config } from '../config.js';
 import type { Store } from '../store/index.js';
 import type { FxMode, FxSource } from '../../shared/shop.js';
 
-export const BNR_RATES_URL = 'https://www.bnr.ro/nbrfxrates.xml';
+/**
+ * BNR moved the daily feed to curs.bnr.ro (December 2026): the old
+ * www.bnr.ro address now redirects to the HTML home page. Kept as a backup.
+ */
+export const BNR_RATES_URLS = ['https://curs.bnr.ro/nbrfxrates.xml', 'https://www.bnr.ro/nbrfxrates.xml'] as const;
 export const ECB_RATES_URL = 'https://api.frankfurter.app/latest?from=EUR&to=RON';
-export const DEFAULT_FALLBACK_EUR_TO_RON = 4.98;
+export const DEFAULT_FALLBACK_EUR_TO_RON = 5.35;
 export const FX_CACHE_SETTING_KEY = 'fx_cache_v1';
 const FX_CACHE_TTL_MS = 6 * 3_600_000;
 
@@ -61,14 +65,15 @@ export function parseBnrEurToRonXml(xml: string): { rate: number; bnrDate: strin
 
 export async function fetchNationalEurToRonRate(fetchImpl: typeof fetch = fetch): Promise<CachedFxRate | null> {
   // 1. Official National Bank of Romania (BNR) XML feed
-  try {
-    const res = await fetchImpl(BNR_RATES_URL, {
-      headers: { accept: 'application/xml, text/xml' },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.ok) {
-      const xml = await res.text();
-      const parsed = parseBnrEurToRonXml(xml);
+  for (const url of BNR_RATES_URLS) {
+    try {
+      const res = await fetchImpl(url, {
+        headers: { accept: 'application/xml, text/xml' },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) continue;
+      // A moved feed redirects to the HTML home page: the parser rejects it.
+      const parsed = parseBnrEurToRonXml(await res.text());
       if (parsed) {
         return {
           eurToRon: parsed.rate,
@@ -77,9 +82,9 @@ export async function fetchNationalEurToRonRate(fetchImpl: typeof fetch = fetch)
           bnrDate: parsed.bnrDate,
         };
       }
+    } catch {
+      // try the next BNR address, then the ECB/Frankfurter fallback
     }
-  } catch {
-    // try ECB/Frankfurter fallback
   }
 
   // 2. European Central Bank (via Frankfurter) free JSON fallback

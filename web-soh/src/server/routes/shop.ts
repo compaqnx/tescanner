@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Context } from '../context.js';
 import { OrderCreateSchema, OrderValidationError, UserOrderUpdateSchema } from '../store/shop.js';
 import { resolveShopPricingContext } from '../utils/fx.js';
-import { resolveVisitorCountry } from '../utils/geo.js';
+import { shopVisitorCountry } from '../utils/geo.js';
 
 export function registerShopRoutes(app: FastifyInstance, ctx: Context): void {
   const { store } = ctx;
@@ -26,7 +26,7 @@ export function registerShopRoutes(app: FastifyInstance, ctx: Context): void {
     if (!ensureShopEnabled(reply)) return;
     const query = request.query as { category?: string; tz?: string } | undefined;
     const tz = typeof query?.tz === 'string' ? query.tz.slice(0, 64) : undefined;
-    const visitorCountry = resolveVisitorCountry(request.headers, tz);
+    const visitorCountry = shopVisitorCountry(request.headers, request.ip, tz);
     const defaultCurrency = visitorCountry === 'RO' ? 'RON' : 'EUR';
     const pricing = await resolveShopPricingContext(store, ctx.config);
     return {
@@ -59,7 +59,7 @@ export function registerShopRoutes(app: FastifyInstance, ctx: Context): void {
       });
     }
     const caller = ctx.caller(request);
-    const visitorCountry = resolveVisitorCountry(request.headers);
+    const visitorCountry = shopVisitorCountry(request.headers, request.ip);
     const fallbackCurrency = visitorCountry === 'RO' ? 'RON' : 'EUR';
     const pricing = await resolveShopPricingContext(store, ctx.config);
 

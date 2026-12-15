@@ -24,7 +24,7 @@ interface ProductDraft {
   description: string;
   category: ProductCategory;
   priceText: string;
-  currency: 'EUR' | 'USD' | 'RON';
+  currency: 'EUR' | 'RON';
   stock: number;
   sortOrder: number;
   imageKey: ProductImageKey | '';
@@ -55,7 +55,7 @@ function draftFromProduct(p: Product): ProductDraft {
     description: p.description,
     category: p.category,
     priceText: (p.priceCents / 100).toFixed(2),
-    currency: (p.currency === 'USD' || p.currency === 'RON' ? p.currency : 'EUR') as 'EUR' | 'USD' | 'RON',
+    currency: (p.currency === 'RON' ? 'RON' : 'EUR') as 'EUR' | 'RON',
     stock: p.stock,
     sortOrder: p.sortOrder,
     imageKey: p.imageKey ?? '',
@@ -102,7 +102,7 @@ export function ShopAdminPage() {
   const [shopEnabled, setShopEnabled] = useState(true);
   const [pricing, setPricing] = useState<ShopPricingContext | null>(null);
   const [fxMode, setFxMode] = useState<FxMode>('auto');
-  const [fxManualText, setFxManualText] = useState('4.9800');
+  const [fxManualText, setFxManualText] = useState('5.3500');
   const [shippingFeeText, setShippingFeeText] = useState('12.00');
   const [freeShippingMinText, setFreeShippingMinText] = useState('150.00');
   const [fxRefreshing, setFxRefreshing] = useState(false);
@@ -625,11 +625,10 @@ export function ShopAdminPage() {
                       id="prod-curr"
                       className="input-control"
                       value={draft.currency}
-                      onChange={(e) => setDraft({ ...draft, currency: e.target.value as 'EUR' | 'USD' | 'RON' })}
+                      onChange={(e) => setDraft({ ...draft, currency: e.target.value as 'EUR' | 'RON' })}
                     >
                       <option value="EUR">EUR</option>
                       <option value="RON">RON</option>
-                      <option value="USD">USD</option>
                     </select>
                   </div>
                   <div className="space-y-1.5">

@@ -74,7 +74,7 @@ export function CartDrawer({
 
   if (!open) return null;
 
-  const eurToRonRate = shopConfig?.eurToRonRate ?? 4.98;
+  const eurToRonRate = shopConfig?.eurToRonRate ?? 5.35;
   const shippingFeeEurCents = shopConfig?.shippingFeeEurCents ?? 1200;
   const freeShippingMinEurCents = shopConfig?.freeShippingMinEurCents ?? 15000;
 

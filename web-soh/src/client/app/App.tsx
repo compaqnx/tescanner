@@ -227,6 +227,7 @@ export function App() {
   const firstPathRef = useRef(true);
 
   useEffect(() => {
+    const automated = typeof navigator !== 'undefined' && navigator.webdriver === true ? true : undefined;
     if (firstPathRef.current) {
       firstPathRef.current = false;
       let ref: string | undefined;
@@ -247,12 +248,12 @@ export function App() {
       const fbclid = sp.has('fbclid') || undefined;
       const msclkid = sp.has('msclkid') || undefined;
 
-      if (tzRef.current || ref || utmSource || utmMedium || gclid || fbclid || msclkid) {
-        pingVisit(0, { pageView: true, tz: tzRef.current, ref, utmSource, utmMedium, gclid, fbclid, msclkid });
+      if (automated || tzRef.current || ref || utmSource || utmMedium || gclid || fbclid || msclkid) {
+        pingVisit(0, { pageView: true, tz: tzRef.current, ref, utmSource, utmMedium, gclid, fbclid, msclkid, automated });
       }
       return;
     }
-    pingVisit(0, { pageView: true, tz: tzRef.current });
+    pingVisit(0, { pageView: true, tz: tzRef.current, automated });
   }, [path]);
 
   useEffect(() => {

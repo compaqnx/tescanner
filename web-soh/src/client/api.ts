@@ -205,6 +205,8 @@ export interface VisitPingOptions {
   gclid?: boolean;
   fbclid?: boolean;
   msclkid?: boolean;
+  /** navigator.webdriver is set: the browser is driven by automation. */
+  automated?: boolean;
 }
 
 /** Reports active foreground dwell duration and optional page view / attribution (no cookies or IPs stored). */
@@ -224,6 +226,7 @@ export function pingVisit(deltaMs: number, options?: VisitPingOptions): void {
     ...(options?.gclid ? { gclid: true } : {}),
     ...(options?.fbclid ? { fbclid: true } : {}),
     ...(options?.msclkid ? { msclkid: true } : {}),
+    ...(options?.automated ? { automated: true } : {}),
   });
   void fetch('/api/visits/ping', {
     method: 'POST',

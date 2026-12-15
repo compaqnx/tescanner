@@ -235,6 +235,23 @@ export function resolveVisitorCountry(
   return countryFromHeaders(headers) ?? countryFromTimezone(clientTimezone);
 }
 
+/**
+ * Country used to pick the shop's display currency. Order: a CDN/proxy country
+ * header, then the IP location the visit counter already looked up (cached, so
+ * no extra request here), then the browser's timezone.
+ */
+export function shopVisitorCountry(
+  headers: Record<string, string | string[] | undefined>,
+  rawIp: unknown,
+  clientTimezone?: unknown,
+): string | null {
+  return (
+    countryFromHeaders(headers) ??
+    normalizeCountryCode(getCachedIpLocation(rawIp)?.country ?? null) ??
+    countryFromTimezone(clientTimezone)
+  );
+}
+
 export function locationFromHeaders(
   headers: Record<string, string | string[] | undefined>,
   clientTimezone?: unknown,

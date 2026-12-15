@@ -194,7 +194,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       mapApiKey: (parsed.MAP_API_KEY || parsed.CARTO_API_KEY || '').trim(),
       mapTileUrl: parsed.MAP_TILE_URL.trim(),
       fxMode: 'auto',
-      fxManualEurToRon: 4.98,
+      fxManualEurToRon: 5.35,
       shopShippingFeeCents: 1200,
       shopFreeShippingMinCents: 15000,
     },

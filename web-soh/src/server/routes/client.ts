@@ -54,6 +54,8 @@ const VisitPingSchema = z.strictObject({
   gclid: z.boolean().optional(),
   fbclid: z.boolean().optional(),
   msclkid: z.boolean().optional(),
+  /** navigator.webdriver: the page is driven by automation (Selenium, Playwright, ...). */
+  automated: z.boolean().optional(),
 });
 
 const FeedbackSchema = z
@@ -241,6 +243,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         hasGclid: parsed.data.gclid,
         hasFbclid: parsed.data.fbclid,
         hasMsclkid: parsed.data.msclkid,
+        automated: parsed.data.automated,
       });
       return reply.code(204).send();
     },
