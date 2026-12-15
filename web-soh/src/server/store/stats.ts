@@ -12,7 +12,7 @@ export interface DayCount {
 export interface Stats {
   days: number;
   totals: { reports: number; logins: number; failedLogins: number; scans: number; scanFailures: number; errors: number };
-  allTime: { reports: number };
+  allTime: { reports: number; finishedScans: number };
   avgSoh: number | null;
   perDay: DayCount[];
   verdicts: Record<string, number>;
@@ -22,6 +22,15 @@ export interface Stats {
 }
 
 const DAY = 86_400_000;
+
+export function countFinishedScans(db: Db): number {
+  const count = (sql: string) => Number((db.prepare(sql).get() as { n: number | null }).n ?? 0);
+  const storedReports = count('SELECT COUNT(*) AS n FROM reports');
+  const visitorScans = count("SELECT COUNT(*) AS n FROM events WHERE type = 'scan.visitor'");
+  const completedScans = count("SELECT COUNT(*) AS n FROM events WHERE type = 'scan.completed'");
+  const createdReports = count("SELECT COUNT(*) AS n FROM events WHERE type = 'report.created'");
+  return Math.max(storedReports + visitorScans, completedScans, createdReports);
+}
 
 export function computeStats(db: Db, days: number, now = Date.now()): Stats {
   const since = now - days * DAY;
@@ -73,7 +82,7 @@ export function computeStats(db: Db, days: number, now = Date.now()): Stats {
       scanFailures: count("SELECT COUNT(*) AS n FROM events WHERE ts >= ? AND type IN ('scan.failed', 'connect.failed')", since),
       errors: count("SELECT COUNT(*) AS n FROM events WHERE ts >= ? AND level = 'error'", since),
     },
-    allTime: { reports: count('SELECT COUNT(*) AS n FROM reports') },
+    allTime: { reports: count('SELECT COUNT(*) AS n FROM reports'), finishedScans: countFinishedScans(db) },
     avgSoh: avg.a === null ? null : Math.round(avg.a * 10) / 10,
     perDay: [...perDayMap.values()],
     verdicts,

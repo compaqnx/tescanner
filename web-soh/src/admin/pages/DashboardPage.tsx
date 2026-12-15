@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { usePreferences } from '../../client/app/preferences';
 import { Banner, Card } from '../../client/components/ui';
-import { adminApi, type Stats } from '../api';
+import { adminApi, type Stats, type TrafficFilter } from '../api';
+import { VisitorInsights } from '../components/VisitorInsights';
 import { fmtBytes, fmtDuration, fmtNumber } from '../format';
 import { useLoad } from '../hooks';
 import { useAdminT } from '../i18n';
@@ -22,7 +23,8 @@ export function DashboardPage() {
   const t = useAdminT();
   const { locale, t: appT } = usePreferences();
   const [days, setDays] = useState(30);
-  const stats = useLoad(() => adminApi.stats(days), [days]);
+  const [traffic, setTraffic] = useState<TrafficFilter>('all');
+  const stats = useLoad(() => adminApi.stats(days, traffic), [days, traffic]);
   const system = useLoad(() => adminApi.system(), []);
   const s = stats.data;
 
@@ -62,7 +64,11 @@ export function DashboardPage() {
             <Tile label={t('dash.logins')} value={fmtNumber(locale, s.totals.logins)} />
             <Tile label={t('dash.failedLogins')} value={fmtNumber(locale, s.totals.failedLogins)} tone={s.totals.failedLogins > 10 ? 'bad' : undefined} />
             <Tile label={t('dash.activeCodes')} value={fmtNumber(locale, s.activeCodes)} />
-            <Tile label={t('dash.visitors')} value={fmtNumber(locale, s.visits.totals.visitors)} />
+            <Tile
+              label={t('dash.visitors')}
+              value={fmtNumber(locale, s.visits.totals.visitors)}
+              hint={`${fmtNumber(locale, s.visits.breakdown.humanVisitors)} ${t('dash.humanShort')} · ${fmtNumber(locale, s.visits.breakdown.botVisitors)} ${t('dash.botShort')}`}
+            />
             <Tile label={t('dash.visitorsScanned')} value={fmtNumber(locale, s.visits.totals.scanned)} />
             {s.accountsEnabled && <Tile label={t('dash.users')} value={fmtNumber(locale, s.users.total)} />}
             {s.accountsEnabled && <Tile label={t('dash.newUsers')} value={fmtNumber(locale, s.users.created)} />}
@@ -74,20 +80,13 @@ export function DashboardPage() {
             <ActivityChart perDay={s.perDay} />
           </Card>
 
-          <Card
-            title={t('dash.visits')}
-            icon="eye"
-            actions={
-              <span className="text-xs font-medium text-[var(--text-3)]">
-                {s.visits.conversion.scanned === null
-                  ? t('dash.noData')
-                  : t('dash.conversion', { scanned: s.visits.conversion.scanned, reported: s.visits.conversion.reported ?? 0 })}
-              </span>
-            }
-          >
-            <p className="text-xs text-[var(--text-2)] mb-4">{t('dash.visitsHint')}</p>
-            <VisitChart perDay={s.visits.perDay} />
-          </Card>
+          <VisitorInsights
+            visits={s.visits}
+            traffic={traffic}
+            onTrafficChange={setTraffic}
+            mapApiKey={s.mapApiKey}
+            mapTileUrl={s.mapTileUrl}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card title={t('dash.verdicts')} icon="battery">
@@ -206,12 +205,13 @@ export function DashboardPage() {
   );
 }
 
-function Tile({ label, value, tone }: { label: string; value: string; tone?: 'watch' | 'bad' }) {
+function Tile({ label, value, tone, hint }: { label: string; value: string; tone?: 'watch' | 'bad'; hint?: string }) {
   const valueColor = tone === 'watch' ? 'text-[var(--watch)]' : tone === 'bad' ? 'text-[var(--bad)]' : 'text-[var(--text)]';
   return (
     <div className="surface-card p-4">
       <div className="text-xs font-medium text-[var(--text-2)] truncate">{label}</div>
       <div className={`mt-1.5 text-2xl font-bold mono ${valueColor}`}>{value}</div>
+      {hint && <div className="mt-1 text-[11px] text-[var(--text-3)] truncate tabular-nums">{hint}</div>}
     </div>
   );
 }
@@ -267,50 +267,6 @@ function ActivityChart({ perDay }: { perDay: Stats['perDay'] }) {
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs bg-[var(--bad)]" /> {t('dash.legend.failures')}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function VisitChart({ perDay }: { perDay: Array<{ date: string; visitors: number; scanned: number }> }) {
-  const t = useAdminT();
-  const { locale } = usePreferences();
-  const peak = Math.max(1, ...perDay.map((d) => d.visitors));
-  const width = 760;
-  const height = 140;
-  const slot = width / Math.max(1, perDay.length);
-  const bar = Math.max(2, Math.min(14, slot * 0.65));
-  const y = (v: number) => height - (v / peak) * (height - 12);
-
-  return (
-    <div className="space-y-2">
-      <div className="w-full overflow-x-auto">
-        <svg className="block w-full min-w-[460px] h-auto" viewBox={`0 0 ${width} ${height + 8}`} role="img" aria-label={t('dash.visits')}>
-          {[0.5, 1].map((f) => (
-            <line key={f} x1={0} x2={width} y1={y(peak * f)} y2={y(peak * f)} stroke="var(--border)" strokeDasharray="3 4" />
-          ))}
-          {perDay.map((day, i) => {
-            const x = i * slot + (slot - bar) / 2;
-            return (
-              <g key={day.date}>
-                <title>{`${day.date}: ${fmtNumber(locale, day.visitors)} / ${fmtNumber(locale, day.scanned)}`}</title>
-                <rect x={x} y={y(day.visitors)} width={bar} height={height - y(day.visitors)} fill="var(--accent-2)" opacity={0.35} rx={2} />
-                <rect x={x} y={y(day.scanned)} width={bar} height={height - y(day.scanned)} fill="var(--accent)" rx={2} />
-              </g>
-            );
-          })}
-          <text x={2} y={11} className="mono" style={{ fill: 'var(--text-3)', fontSize: 11 }}>
-            {peak}
-          </text>
-        </svg>
-      </div>
-      <div className="flex flex-wrap gap-5 text-xs text-[var(--text-2)]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[var(--accent-2)] opacity-45" /> {t('dash.visitors')}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[var(--accent)]" /> {t('dash.visitorsScanned')}
         </span>
       </div>
     </div>

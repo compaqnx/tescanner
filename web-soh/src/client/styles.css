@@ -10,6 +10,7 @@
   --text-2: #4b5563;
   --text-3: #6b7280;
   --border: #e5e7eb;
+  --border-strong: #cbd5e1;
   --line: #e5e7eb;
   --accent: #1e50ff;
   --accent-hover: #173fd1;
@@ -45,6 +46,7 @@
   --text-2: #a1a1aa;
   --text-3: #71717a;
   --border: #26262e;
+  --border-strong: #3f3f46;
   --line: #26262e;
   --accent: #4d74ff;
   --accent-hover: #6d8cff;
@@ -231,3 +233,47 @@
     animation: none;
   }
 }
+
+/* OpenStreetMap Leaflet integration */
+.soh-osm-map .leaflet-container {
+  background-color: var(--surface-2);
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+.soh-osm-map .leaflet-control-zoom a {
+  background-color: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.soh-osm-map .leaflet-control-zoom a:hover {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.soh-osm-map .leaflet-control-attribution {
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.soh-osm-map .leaflet-control-attribution a {
+  color: var(--text-2);
+}
+
+.soh-osm-tooltip {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.soh-osm-tooltip::before {
+  border-top-color: var(--border);
+}
+

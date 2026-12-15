@@ -24,6 +24,8 @@ import { USER_PASSWORD_MIN_LENGTH } from '../auth.js';
 import { SESSION_COOKIE } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
+import { resolveShopPricingContext } from '../utils/fx.js';
+import { resolveVisitorCountry } from '../utils/geo.js';
 
 const ClientEventSchema = z.strictObject({
   type: z.enum(['scan.started', 'scan.completed', 'scan.failed', 'scan.stopped', 'connect.failed']),
@@ -41,6 +43,44 @@ const ClientEventSchema = z.strictObject({
     })
     .optional(),
 });
+
+const VisitPingSchema = z.strictObject({
+  deltaMs: z.number().int().min(0).max(120_000),
+  pageView: z.boolean().optional(),
+  tz: z.string().max(64).optional(),
+  ref: z.string().max(500).optional(),
+  utmSource: z.string().max(80).optional(),
+  utmMedium: z.string().max(80).optional(),
+  gclid: z.boolean().optional(),
+  fbclid: z.boolean().optional(),
+  msclkid: z.boolean().optional(),
+});
+
+const FeedbackSchema = z
+  .strictObject({
+    kind: z.enum(['like', 'issue']),
+    scanId: z.string().uuid().optional(),
+    category: z.enum(['connection', 'readings', 'vehicle_support', 'pdf_report', 'other']).optional(),
+    message: z.string().trim().max(1500).optional(),
+    contactEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+    locale: z.string().max(8).optional(),
+    context: z
+      .strictObject({
+        profileId: z.string().max(40).optional(),
+        make: z.string().max(50).optional(),
+        model: z.string().max(80).optional(),
+        year: z.number().int().min(1990).max(2100).optional(),
+        transport: TransportKindSchema.optional(),
+        soh: z.number().min(0).max(150).optional(),
+        verdict: z.string().max(24).optional(),
+      })
+      .optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.kind === 'issue' && (!val.message || val.message.trim().length < 5)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['message'], message: 'issue description must be at least 5 characters' });
+    }
+  });
 
 export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
   const { store } = ctx;
@@ -78,8 +118,14 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
   app.get('/api/session', async (request) => {
     const settings = store.settings.get();
     const caller = ctx.caller(request);
+    const query = request.query as { tz?: string } | undefined;
+    const tz = typeof query?.tz === 'string' ? query.tz.slice(0, 64) : undefined;
     // The scanner's first call: also counts the visit (no cookie, no stored IP).
-    ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier);
+    ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier, tz ? { tz } : undefined);
+    const visitorCountry = resolveVisitorCountry(request.headers, tz);
+    const defaultCurrency = visitorCountry === 'RO' ? 'RON' : 'EUR';
+    const pricing = settings.shopEnabled ? await resolveShopPricingContext(store, ctx.config) : null;
+
     return {
       authRequired: settings.requireCode,
       authenticated: caller.tier !== 'visitor',
@@ -90,6 +136,24 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         logoDataUrl: settings.logoDataUrl || null,
       },
       maintenance: maintenanceMessage(),
+      shopEnabled: settings.shopEnabled,
+      visitorCountry,
+      shopConfig: pricing
+        ? {
+            defaultCurrency,
+            eurToRonRate: pricing.eurToRonRate,
+            fxMode: pricing.fxMode,
+            fxSource: pricing.fxSource,
+            fxUpdatedAt: pricing.fxUpdatedAt,
+            bnrDate: pricing.bnrDate,
+            shippingFeeEurCents: pricing.shippingFeeEurCents,
+            freeShippingMinEurCents: pricing.freeShippingMinEurCents,
+          }
+        : null,
+      publicStats: settings.scanCounterEnabled
+        ? { finishedScans: store.finishedScansCount() + settings.scanCounterOffset }
+        : null,
+      feedbackStats: { likes: store.feedback.stats().likes },
       tier: caller.tier,
       entitlements: entitlements(caller.tier),
       accounts: {
@@ -104,6 +168,83 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       code: caller.code ? { label: caller.code.label } : null,
     };
   });
+
+  app.post(
+    '/api/feedback',
+    { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const parsed = FeedbackSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid feedback',
+          issues: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
+        });
+      }
+      const d = parsed.data;
+      const caller = ctx.caller(request);
+      const { record, duplicate } = store.feedback.create({
+        kind: d.kind,
+        scanId: d.scanId ?? null,
+        category: d.category ?? null,
+        message: d.message ?? null,
+        contactEmail: d.contactEmail || caller.user?.email || null,
+        profileId: d.context?.profileId ?? null,
+        make: d.context?.make ?? null,
+        model: d.context?.model ?? null,
+        year: d.context?.year ?? null,
+        transport: d.context?.transport ?? null,
+        soh: d.context?.soh ?? null,
+        verdict: d.context?.verdict ?? null,
+        locale: d.locale ?? 'en',
+      });
+      if (!duplicate) {
+        const vehicleLabel = [record.make, record.model].filter(Boolean).join(' ') || record.profileId || 'EV';
+        ctx.log(request, {
+          level: record.kind === 'issue' ? 'warn' : 'info',
+          type: record.kind === 'issue' ? 'feedback.issue' : 'feedback.like',
+          message:
+            record.kind === 'issue'
+              ? `Issue reported (${record.category ?? 'other'}): ${vehicleLabel}`
+              : `Scan supported / liked: ${vehicleLabel}`,
+          data: {
+            feedbackId: record.id,
+            category: record.category,
+            profile: record.profileId,
+            transport: record.transport,
+          },
+          ...logFields(request),
+        });
+      }
+      return reply.code(duplicate ? 200 : 201).send({
+        id: record.id,
+        kind: record.kind,
+        duplicate,
+        totalLikes: store.feedback.stats().likes,
+      });
+    },
+  );
+
+  app.post(
+    '/api/visits/ping',
+    { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const parsed = VisitPingSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid ping' });
+      const caller = ctx.caller(request);
+      ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier, {
+        durationDeltaMs: parsed.data.deltaMs,
+        pageView: parsed.data.pageView,
+        tz: parsed.data.tz,
+        ref: parsed.data.ref,
+        utmSource: parsed.data.utmSource,
+        utmMedium: parsed.data.utmMedium,
+        hasGclid: parsed.data.gclid,
+        hasFbclid: parsed.data.fbclid,
+        hasMsclkid: parsed.data.msclkid,
+      });
+      return reply.code(204).send();
+    },
+  );
 
   app.post('/api/session', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });

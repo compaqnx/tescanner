@@ -274,4 +274,290 @@ describe('scan history', () => {
     expect(zipRes.rawPayload.subarray(0, 2).toString()).toBe('PK');
     await app.close();
   });
+
+  it('creates snapshots, exports full zip and sqlite db, and restores state with a pre-restore safety snapshot', async () => {
+    const { readZip } = await import('../src/server/utils/zip');
+    const { app, admin } = await setup({ REQUIRE_CODE: 'false', ACCOUNTS: 'true' });
+
+    // Seed settings, product, report, and order before taking snapshot.
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { siteName: 'Snapshot Lab', companyName: 'Lab One', reportStorage: 'full' },
+    });
+    const codeLogin = await app.inject({ method: 'POST', url: '/api/session', headers: json, payload: { code: 'SEED-CODE-2026' } });
+    const client = { ...json, cookie: cookieOf(codeLogin) };
+    const report = await demoReport();
+    await app.inject({ method: 'POST', url: '/api/scans', headers: client, payload: report });
+
+    // Create named snapshot.
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/admin/backups',
+      headers: admin,
+      payload: { label: 'Before upgrade' },
+    });
+    expect(created.statusCode).toBe(201);
+    const snap = created.json() as { id: string; label: string; counts: { reports: number; products: number } };
+    expect(snap.label).toBe('Before upgrade');
+    expect(snap.counts.reports).toBe(1);
+    expect(snap.counts.products).toBe(4);
+
+    // Export full ZIP backup and inspect SQLite + additional JSON files.
+    const zipExport = await app.inject({
+      method: 'GET',
+      url: `/api/admin/backups/${snap.id}/download?format=zip`,
+      headers: { cookie: admin.cookie },
+    });
+    expect(zipExport.statusCode).toBe(200);
+    expect(zipExport.headers['content-type']).toBe('application/zip');
+    const entries = readZip(zipExport.rawPayload);
+    const paths = entries.map((e) => e.path);
+    expect(paths).toContain('database.sqlite');
+    expect(paths).toContain('manifest.json');
+    expect(paths).toContain('data/reports.json');
+    expect(paths).toContain('data/passports.json');
+    expect(paths).toContain('data/settings.json');
+    expect(paths).toContain('data/marketplace.json');
+
+    // Export raw SQLite DB.
+    const dbExport = await app.inject({
+      method: 'GET',
+      url: '/api/admin/backups/export?format=db',
+      headers: { cookie: admin.cookie },
+    });
+    expect(dbExport.statusCode).toBe(200);
+    expect(dbExport.rawPayload.subarray(0, 16).toString('utf8')).toBe('SQLite format 3\0');
+
+    // Mutate state after snapshot.
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { siteName: 'Mutated Name' },
+    });
+    await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/reports/${report.meta.scanId}`,
+      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
+    });
+    expect(((await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { total: number }).total).toBe(0);
+
+    // Restore from snapshot -> state rolls back + creates pre-restore snapshot.
+    const restored = await app.inject({
+      method: 'POST',
+      url: `/api/admin/backups/${snap.id}/restore`,
+      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
+    });
+    expect(restored.statusCode).toBe(200);
+    const restoreBody = restored.json() as { preRestoreSnapshot: { kind: string; id: string } };
+    expect(restoreBody.preRestoreSnapshot.kind).toBe('pre-restore');
+
+    const settingsAfter = (await app.inject({ method: 'GET', url: '/api/admin/settings', headers: admin })).json() as { siteName: string };
+    expect(settingsAfter.siteName).toBe('Snapshot Lab');
+    expect(((await app.inject({ method: 'GET', url: '/api/admin/reports', headers: admin })).json() as { total: number }).total).toBe(1);
+
+    // Reject corrupt backup uploads cleanly.
+    const corrupt = await app.inject({
+      method: 'POST',
+      url: '/api/admin/backups/restore',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream', cookie: admin.cookie },
+      payload: Buffer.from('not-a-valid-backup-file'),
+    });
+    expect(corrupt.statusCode).toBe(400);
+
+    // Upload-restore via raw SQLite DB file works after clearing settings.
+    await app.inject({ method: 'PUT', url: '/api/admin/settings', headers: admin, payload: { siteName: 'Temp Name' } });
+    const uploadedRestore = await app.inject({
+      method: 'POST',
+      url: '/api/admin/backups/restore',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream', cookie: admin.cookie },
+      payload: dbExport.rawPayload,
+    });
+    expect(uploadedRestore.statusCode).toBe(200);
+    const afterUpload = (await app.inject({ method: 'GET', url: '/api/admin/settings', headers: admin })).json() as { siteName: string };
+    expect(afterUpload.siteName).toBe('Snapshot Lab');
+
+    // Delete snapshot.
+    const del = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/backups/${snap.id}`,
+      headers: { 'sec-fetch-site': 'same-origin', cookie: admin.cookie },
+    });
+    expect(del.statusCode).toBe(204);
+
+    await app.close();
+  });
+
+  it('tracks visitor dwell time, coarse country, device breakdown, and homepage scan counter offset', async () => {
+    const { app, admin } = await setup({ ACCOUNTS: 'true' });
+    await app.inject({ method: 'PUT', url: '/api/admin/settings', headers: admin, payload: { requireCode: false } });
+
+    // Visitor 1 with Cloudflare country/city headers + desktop UA + dwell ping
+    const v1Headers = {
+      ...json,
+      'cf-ipcountry': 'RO',
+      'cf-region': 'Cluj',
+      'cf-ipcity': 'Cluj-Napoca',
+      'cf-iplatitude': '46.7712',
+      'cf-iplongitude': '23.6236',
+      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/126.0',
+    };
+    const s1 = await app.inject({ method: 'GET', url: '/api/session', headers: v1Headers });
+    expect(s1.statusCode).toBe(200);
+    expect(s1.json()).toMatchObject({ publicStats: { finishedScans: 0 } });
+    // Public /api/session must never leak the private offset field separately
+    expect('scanCounterOffset' in (s1.json() as Record<string, unknown>)).toBe(false);
+
+    const ping1 = await app.inject({
+      method: 'POST',
+      url: '/api/visits/ping',
+      headers: v1Headers,
+      payload: { deltaMs: 45_000, pageView: true },
+    });
+    expect(ping1.statusCode).toBe(204);
+
+    // Visitor 2 without proxy header — resolved via timezone hint + mobile UA
+    const v2Headers = {
+      ...json,
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148',
+    };
+    await app.inject({ method: 'GET', url: '/api/session', headers: v2Headers });
+    await app.inject({
+      method: 'POST',
+      url: '/api/visits/ping',
+      headers: v2Headers,
+      payload: { deltaMs: 15_000, pageView: true, tz: 'Europe/Berlin' },
+    });
+
+    // Simulate a finished scan in open mode and verify homepage counter increments
+    const eventRes = await app.inject({
+      method: 'POST',
+      url: '/api/events',
+      headers: v1Headers,
+      payload: { type: 'scan.completed', data: { transport: 'simulator', profile: 'auto', make: 'Hyundai', model: 'Kona' } },
+    });
+    expect(eventRes.statusCode).toBe(204);
+
+    const afterScan = (await app.inject({ method: 'GET', url: '/api/session', headers: v1Headers })).json() as {
+      publicStats: { finishedScans: number } | null;
+    };
+    expect(afterScan.publicStats?.finishedScans).toBe(1);
+
+    // Admin adds a 250 baseline offset -> frontend displays 251
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { scanCounterOffset: 250, scanCounterEnabled: true },
+    });
+    const withOffset = (await app.inject({ method: 'GET', url: '/api/session', headers: v1Headers })).json() as {
+      publicStats: { finishedScans: number } | null;
+    };
+    expect(withOffset.publicStats?.finishedScans).toBe(251);
+
+    // Admin inspects enhanced visitor analytics (including granular city + coords)
+    const stats = (await app.inject({ method: 'GET', url: '/api/admin/stats?days=30', headers: admin })).json() as {
+      allTime: { finishedScans: number };
+      visits: {
+        totals: { visitors: number; totalDurationSec: number; avgDurationSec: number };
+        countries: Array<{ country: string; visitors: number; avgDurationSec: number }>;
+        locations: Array<{ country: string; region: string | null; city: string | null; lat: number | null; lon: number | null; visitors: number }>;
+        devices: Array<{ device: string; visitors: number }>;
+      };
+    };
+    expect(stats.allTime.finishedScans).toBe(1);
+    expect(stats.visits.totals.visitors).toBe(2);
+    expect(stats.visits.totals.totalDurationSec).toBe(60);
+    expect(stats.visits.totals.avgDurationSec).toBe(30);
+    expect(stats.visits.countries.map((c) => c.country).sort()).toEqual(['DE', 'RO']);
+    expect(stats.visits.locations).toContainEqual(
+      expect.objectContaining({
+        country: 'RO',
+        region: 'Cluj',
+        city: 'Cluj-Napoca',
+        lat: 46.771,
+        lon: 23.624,
+        visitors: 1,
+      }),
+    );
+    expect(stats.visits.devices.map((d) => d.device).sort()).toEqual(['desktop', 'mobile']);
+
+    // Turning counter off hides publicStats
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { scanCounterEnabled: false },
+    });
+    const hidden = (await app.inject({ method: 'GET', url: '/api/session', headers: v1Headers })).json() as {
+      publicStats: unknown;
+    };
+    expect(hidden.publicStats).toBeNull();
+
+    await app.close();
+  });
+
+  it('resolves city/region from encoded proxy headers and public IP geolocation fallback without storing IPs', async () => {
+    const { clearGeoCacheForTests, extractPublicIp, locationFromHeaders, lookupPublicIpLocation } = await import(
+      '../src/server/utils/geo'
+    );
+    clearGeoCacheForTests();
+
+    expect(extractPublicIp('127.0.0.1')).toBeNull();
+    expect(extractPublicIp('192.168.1.25')).toBeNull();
+    expect(extractPublicIp('::ffff:10.0.0.1')).toBeNull();
+    expect(extractPublicIp('::ffff:89.42.42.45')).toBe('89.42.42.45');
+
+    const decoded = locationFromHeaders({
+      'x-vercel-ip-country': 'de',
+      'x-vercel-ip-country-region': 'BY',
+      'x-vercel-ip-city': 'M%C3%BCnchen',
+      'x-vercel-ip-latitude': '48.1351',
+      'x-vercel-ip-longitude': '11.5820',
+    });
+    expect(decoded).toEqual({
+      country: 'DE',
+      region: 'BY',
+      city: 'München',
+      lat: 48.135,
+      lon: 11.582,
+    });
+
+    // Simulate primary provider failure and verify fallback provider + in-memory caching
+    let calls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      calls += 1;
+      const url = String(input);
+      if (url.includes('ipwho.is')) {
+        return new Response(JSON.stringify({ success: false }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          country_code: 'RO',
+          region: 'Bucharest',
+          city: 'Bucharest',
+          latitude: '44.4323',
+          longitude: '26.1063',
+        }),
+        { status: 200 },
+      );
+    };
+
+    const first = await lookupPublicIpLocation('89.42.42.45', mockFetch);
+    expect(first).toEqual({
+      country: 'RO',
+      region: 'Bucharest',
+      city: 'Bucharest',
+      lat: 44.432,
+      lon: 26.106,
+    });
+    expect(calls).toBe(2);
+
+    // Second call hits in-memory LRU cache without touching network
+    const second = await lookupPublicIpLocation('89.42.42.45', mockFetch);
+    expect(second).toEqual(first);
+    expect(calls).toBe(2);
+  });
 });

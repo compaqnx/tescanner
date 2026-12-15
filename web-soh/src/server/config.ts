@@ -60,12 +60,21 @@ const EnvSchema = z.object({
   /** Plain SMTP without TLS: only for a local test server. */
   SMTP_INSECURE: z.enum(['true', 'false']).default('false'),
   MAIL_FROM: z.string().default(''),
+  /** Optional map API key (CARTO / Stadia / custom) to remove watermarks. */
+  MAP_API_KEY: z.string().default(''),
+  CARTO_API_KEY: z.string().default(''),
+  /** Optional custom map XYZ tile URL template (e.g. https://.../{z}/{x}/{y}.png). */
+  MAP_TILE_URL: z.string().default(''),
+  /** Obfuscated URL path for the admin UI (default: /ops-7k9m2p outside tests). */
+  ADMIN_PATH: z.string().default(''),
 });
 
 export type Config = Omit<z.infer<typeof EnvSchema>, 'DATA_DIR'> & {
   DATA_DIR: string;
   accessCodes: string[];
   adminAllowIps: string[];
+  adminPath: string;
+  adminApiPath: string;
   tls?: { cert: Buffer; key: Buffer };
   secureCookies: boolean;
   accountsEnabled: boolean;
@@ -140,6 +149,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     : null;
   if (smtp && !smtp.from) throw new Error('MAIL_FROM (or SMTP_USER) is required when SMTP_HOST is set.');
 
+  const rawAdminPath = parsed.ADMIN_PATH.trim().replace(/\/+$/, '');
+  const adminPath = rawAdminPath || (parsed.NODE_ENV === 'test' ? '/admin' : '/ops-7k9m2p');
+  if (!/^\/[a-zA-Z0-9_-]{4,64}$/.test(adminPath)) {
+    throw new Error('ADMIN_PATH must be a single path segment like /ops-7k9m2p (4-64 chars: letters, digits, _ or -).');
+  }
+  const reservedAdminPaths = new Set(['/api', '/shop', '/account', '/how-it-works', '/gdpr', '/terms', '/assets', '/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt']);
+  if (reservedAdminPaths.has(adminPath.toLowerCase())) {
+    throw new Error(`ADMIN_PATH "${adminPath}" conflicts with a public route.`);
+  }
+  const adminApiPath = adminPath === '/admin' ? '/api/admin' : `/api/_${adminPath.slice(1)}`;
+
   return {
     ...parsed,
     DATA_DIR: parsed.DATA_DIR ?? (parsed.NODE_ENV === 'test' ? ':memory:' : 'data'),
@@ -147,6 +167,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     SESSION_SECRET: parsed.SESSION_SECRET || randomBytes(48).toString('base64url'),
     accessCodes,
     adminAllowIps: parsed.ADMIN_ALLOW_IPS.split(',').map((ip) => ip.trim()).filter(Boolean),
+    adminPath,
+    adminApiPath,
     tls,
     // Secure cookies whenever the browser reaches us over HTTPS (directly or via a proxy).
     secureCookies: Boolean(tls) || parsed.TRUST_PROXY === 'true' || production,
@@ -166,6 +188,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maintenance: false,
       maintenanceMessage: '',
       sessionTtlHours: parsed.SESSION_TTL_HOURS,
+      shopEnabled: true,
+      scanCounterEnabled: true,
+      scanCounterOffset: 0,
+      mapApiKey: (parsed.MAP_API_KEY || parsed.CARTO_API_KEY || '').trim(),
+      mapTileUrl: parsed.MAP_TILE_URL.trim(),
+      fxMode: 'auto',
+      fxManualEurToRon: 4.98,
+      shopShippingFeeCents: 1200,
+      shopFreeShippingMinCents: 15000,
     },
   };
 }

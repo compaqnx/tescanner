@@ -145,6 +145,111 @@ const MIGRATIONS: string[] = [
   ALTER TABLE reports ADD COLUMN scanned_at INTEGER;
   CREATE INDEX reports_scanned ON reports (scanned_at);
   `,
+
+  // 4 — basic marketplace support: EV diagnostic products and customer orders.
+  `
+  CREATE TABLE products (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'EUR',
+    stock INTEGER NOT NULL DEFAULT 0,
+    image_key TEXT,
+    image_data_url TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX products_active_sort ON products (active, sort_order, created_at);
+
+  CREATE TABLE orders (
+    id TEXT PRIMARY KEY,
+    order_number TEXT NOT NULL UNIQUE,
+    user_id INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    customer_name TEXT NOT NULL,
+    customer_email TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    shipping_address TEXT NOT NULL,
+    shipping_city TEXT NOT NULL,
+    postal_code TEXT NOT NULL,
+    notes TEXT,
+    payment_method TEXT NOT NULL DEFAULT 'cod',
+    items_json TEXT NOT NULL,
+    total_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'EUR',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX orders_created ON orders (created_at);
+  CREATE INDEX orders_user ON orders (user_id, created_at);
+  `,
+
+  // 5 — extended visitor telemetry (coarse location country, device category, dwell duration, page views).
+  `
+  ALTER TABLE visits ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE visits ADD COLUMN country TEXT;
+  ALTER TABLE visits ADD COLUMN device TEXT NOT NULL DEFAULT 'unknown';
+  ALTER TABLE visits ADD COLUMN page_views INTEGER NOT NULL DEFAULT 1;
+  CREATE INDEX visits_country ON visits (country);
+  `,
+
+  // 6 — granular city/region/coordinates for OpenStreetMap visitor analytics (no IP stored).
+  `
+  ALTER TABLE visits ADD COLUMN region TEXT;
+  ALTER TABLE visits ADD COLUMN city TEXT;
+  ALTER TABLE visits ADD COLUMN lat REAL;
+  ALTER TABLE visits ADD COLUMN lon REAL;
+  CREATE INDEX visits_city ON visits (country, city);
+  `,
+
+  // 7 — post-scan feedback: community likes/support and issue reports (no VIN or IP stored).
+  `
+  CREATE TABLE scan_feedback (
+    id TEXT PRIMARY KEY,
+    ts INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    scan_id TEXT,
+    category TEXT,
+    message TEXT,
+    contact_email TEXT,
+    profile_id TEXT,
+    make TEXT,
+    model TEXT,
+    year INTEGER,
+    transport TEXT,
+    soh REAL,
+    verdict TEXT,
+    locale TEXT NOT NULL DEFAULT 'en',
+    status TEXT NOT NULL DEFAULT 'open',
+    admin_note TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX scan_feedback_ts ON scan_feedback (ts DESC);
+  CREATE INDEX scan_feedback_kind_status ON scan_feedback (kind, status, ts DESC);
+  CREATE UNIQUE INDEX scan_feedback_like_scan ON scan_feedback (scan_id) WHERE kind = 'like' AND scan_id IS NOT NULL;
+  `,
+
+  // 8 — bot/non-human visit flags, traffic source attribution, and order shipping/FX breakdown.
+  `
+  ALTER TABLE visits ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE visits ADD COLUMN bot_kind TEXT;
+  ALTER TABLE visits ADD COLUMN bot_label TEXT;
+  ALTER TABLE visits ADD COLUMN source TEXT NOT NULL DEFAULT 'Direct';
+  ALTER TABLE visits ADD COLUMN source_category TEXT NOT NULL DEFAULT 'direct';
+  CREATE INDEX visits_bot ON visits (day, is_bot);
+  CREATE INDEX visits_source ON visits (day, source_category, source);
+
+  ALTER TABLE orders ADD COLUMN subtotal_cents INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN shipping_cents INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN fx_rate REAL;
+  UPDATE orders SET subtotal_cents = total_cents WHERE subtotal_cents = 0 AND total_cents > 0;
+  `,
 ];
 
 /** Opens (and migrates) the database. dataDir ':memory:' gives a throwaway one (tests). */

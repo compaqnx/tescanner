@@ -2,6 +2,7 @@ import type { MessageKey } from '../../shared/i18n';
 import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import { usePreferences } from '../app/preferences';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
+import { VehicleBrandLogo } from '../components/VehicleBrandLogo';
 
 export interface Compat {
   secure: boolean;
@@ -118,14 +119,17 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                   onProfile('auto');
                   onCapacity(null);
                 }}
-                className={`text-left rounded-[6px] border p-3.5 transition-colors ${
+                className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
                   profile === 'auto'
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                     : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
                 }`}
               >
-                <div className="text-sm font-semibold text-[var(--text)]">{t('prepare.vehicle.auto')}</div>
-                <div className="text-xs text-[var(--text-2)] mt-0.5">Hyundai · Kia · Nissan · OBD-II</div>
+                <VehicleBrandLogo id="auto" active={profile === 'auto'} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
+                  <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">Hyundai · Kia · Nissan · OBD-II</div>
+                </div>
               </button>
 
               {PROFILES.map((p) => {
@@ -134,27 +138,26 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                   <button
                     key={p.id}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => {
                       onProfile(p.id);
                       onCapacity(null);
                     }}
-                    className={`text-left rounded-[6px] border p-3.5 transition-colors ${
+                    className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
                       selected
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                         : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[var(--text)] truncate">
+                    <VehicleBrandLogo id={p.id} active={selected} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[var(--text)] truncate">
                         {p.make === 'Any' ? p.name : p.make}
-                      </span>
-                      <StatusText tone={STATUS_TONE[p.status]}>
-                        {t(`prepare.supportStatus.${p.status}` as MessageKey)}
-                      </StatusText>
-                    </div>
-                    <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">
-                      {p.name}
-                      {p.years ? ` · ${p.years}` : ''}
+                      </div>
+                      <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">
+                        {p.name}
+                        {p.years ? ` · ${p.years}` : ''}
+                      </div>
                     </div>
                   </button>
                 );
@@ -164,9 +167,12 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
             {info && (
               <div className="surface-inset p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-[var(--text)]">
-                    {info.make === 'Any' ? info.name : `${info.make} — ${info.name}`}
-                    {info.years && <span className="font-normal text-[var(--text-2)]"> · {info.years}</span>}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <VehicleBrandLogo id={info.id} size="sm" />
+                    <div className="text-sm font-semibold text-[var(--text)] min-w-0">
+                      {info.make === 'Any' ? info.name : `${info.make} — ${info.name}`}
+                      {info.years && <span className="font-normal text-[var(--text-2)]"> · {info.years}</span>}
+                    </div>
                   </div>
                   <StatusText tone={STATUS_TONE[info.status]}>
                     {t(`prepare.supportStatus.${info.status}` as MessageKey)}

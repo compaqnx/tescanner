@@ -4,7 +4,7 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -106,6 +106,73 @@ export function buildZip(entries: ZipEntry[]): Buffer {
   eocd.writeUInt16LE(0, 20);
 
   return Buffer.concat([...localChunks, centralDir, eocd]);
+}
+
+/** Reads store (method 0) and deflate (method 8) ZIP archives using the central directory. */
+export function readZip(buf: Buffer, maxTotalBytes = 64 * 1024 * 1024): ZipEntry[] {
+  if (buf.length < 22) throw new Error('Invalid ZIP archive');
+
+  let eocdOffset = -1;
+  const searchStart = Math.max(0, buf.length - 65_557);
+  for (let i = buf.length - 22; i >= searchStart; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) throw new Error('Invalid ZIP central directory');
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const centralSize = buf.readUInt32LE(eocdOffset + 12);
+  const centralOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (centralOffset + centralSize > eocdOffset) throw new Error('Corrupt ZIP central directory bounds');
+
+  const entries: ZipEntry[] = [];
+  let cursor = centralOffset;
+  let totalUncompressed = 0;
+
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('Corrupt ZIP entry header');
+    }
+    const method = buf.readUInt16LE(cursor + 10);
+    const expectedCrc = buf.readUInt32LE(cursor + 16);
+    const compSize = buf.readUInt32LE(cursor + 20);
+    const uncompSize = buf.readUInt32LE(cursor + 24);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const localOffset = buf.readUInt32LE(cursor + 42);
+
+    const entryName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    cursor += 46 + nameLen + extraLen + commentLen;
+
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) {
+      throw new Error('Corrupt ZIP local header');
+    }
+    const localNameLen = buf.readUInt16LE(localOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    if (dataStart + compSize > buf.length) throw new Error('Truncated ZIP entry data');
+
+    totalUncompressed += uncompSize;
+    if (totalUncompressed > maxTotalBytes) throw new Error('ZIP archive exceeds maximum allowed size');
+
+    const compressed = buf.subarray(dataStart, dataStart + compSize);
+    const raw =
+      method === 0
+        ? Buffer.from(compressed)
+        : method === 8
+          ? inflateRawSync(compressed, { maxOutputLength: maxTotalBytes })
+          : (() => {
+              throw new Error(`Unsupported ZIP compression method: ${method}`);
+            })();
+
+    if (crc32(raw) !== expectedCrc) throw new Error(`CRC mismatch for ${entryName}`);
+    entries.push({ path: entryName, data: raw });
+  }
+
+  return entries;
 }
 
 const EXCLUDE_DIRS = new Set(['node_modules', 'dist', 'data', 'certs', '.git', '.claude', '.playwright-cli']);

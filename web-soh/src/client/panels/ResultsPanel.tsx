@@ -7,7 +7,7 @@ import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
 import { VISITOR_LOCKED } from '../../shared/tiers';
 import { checkVin } from '../../shared/vin';
-import { ApiError, createPassport, downloadReportPdf, saveScan, type Passport, type SessionInfo } from '../api';
+import { ApiError, createPassport, downloadReportPdf, saveScan, submitFeedback, type FeedbackCategory, type Passport, type SessionInfo } from '../api';
 import { PassportLink } from '../components/PassportLink';
 import { downloadCanvas, verifyUrl } from '../qr';
 import { renderSummaryImage, summaryFilename } from '../summaryImage';
@@ -439,7 +439,248 @@ export function ResultsPanel({
           </div>
         </div>
       )}
+
+      <PostScanFeedback
+        report={localized}
+        sohPct={health.sohPct}
+        verdict={health.verdict}
+        session={session}
+      />
     </div>
+  );
+}
+
+const FEEDBACK_CATEGORIES: FeedbackCategory[] = ['connection', 'readings', 'vehicle_support', 'pdf_report', 'other'];
+
+function PostScanFeedback({
+  report,
+  sohPct,
+  verdict,
+  session,
+}: {
+  report: ScanReport;
+  sohPct: number | null;
+  verdict: Verdict;
+  session: SessionInfo;
+}) {
+  const { t, locale } = usePreferences();
+  const [liked, setLiked] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [likesCount, setLikesCount] = useState<number>(session.feedbackStats?.likes ?? 0);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [category, setCategory] = useState<FeedbackCategory>('readings');
+  const [message, setMessage] = useState('');
+  const [contactEmail, setContactEmail] = useState(session.user?.email ?? '');
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [issueSent, setIssueSent] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof session.feedbackStats?.likes === 'number') {
+      setLikesCount((prev) => Math.max(prev, session.feedbackStats!.likes));
+    }
+  }, [session.feedbackStats?.likes]);
+
+  const contextPayload = useMemo(
+    () => ({
+      profileId: report.meta.profileId,
+      make: report.vehicle.make || undefined,
+      model: report.vehicle.model || undefined,
+      year: report.vehicle.year || undefined,
+      transport: report.meta.adapter.transport,
+      soh: sohPct === null ? undefined : Math.round(sohPct * 10) / 10,
+      verdict,
+    }),
+    [report.meta.profileId, report.vehicle.make, report.vehicle.model, report.vehicle.year, report.meta.adapter.transport, sohPct, verdict],
+  );
+
+  const contextSummary = [
+    [report.vehicle.make, report.vehicle.model, report.vehicle.year].filter(Boolean).join(' ') || report.meta.profileId,
+    report.meta.adapter.transport,
+    sohPct !== null ? `SOH ${formatNumber(locale, sohPct, 1)}%` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const handleLike = async () => {
+    if (liked || likeBusy) return;
+    setLikeBusy(true);
+    setFeedbackError(null);
+    try {
+      const res = await submitFeedback({
+        kind: 'like',
+        scanId: report.meta.scanId,
+        locale,
+        context: contextPayload,
+      });
+      setLiked(true);
+      setLikesCount(res.totalLikes);
+    } catch (e) {
+      setFeedbackError(t('feedback.errorGeneric', { message: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+
+  const handleIssueSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setFeedbackError(null);
+    if (message.trim().length < 5) {
+      setFeedbackError(t('feedback.errorMin'));
+      return;
+    }
+    setIssueBusy(true);
+    try {
+      await submitFeedback({
+        kind: 'issue',
+        scanId: report.meta.scanId,
+        category,
+        message: message.trim(),
+        contactEmail: contactEmail.trim() || undefined,
+        locale,
+        context: contextPayload,
+      });
+      setIssueSent(true);
+      setIssueOpen(false);
+      setMessage('');
+    } catch (e) {
+      setFeedbackError(t('feedback.errorGeneric', { message: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setIssueBusy(false);
+    }
+  };
+
+  return (
+    <Card title={t('feedback.title')} subtitle={t('feedback.subtitle')} icon="heart">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleLike}
+              disabled={liked || likeBusy}
+              className={`btn-base !min-h-[42px] !px-4 ${liked ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              <Icon name={liked ? 'check' : 'heart'} size={16} />
+              <span>{liked ? t('feedback.likedButton') : t('feedback.likeButton')}</span>
+              {likesCount > 0 && (
+                <span className="ml-1 pl-2 border-l border-current/25 mono tabular-nums text-xs">
+                  {formatNumber(locale, likesCount, 0)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIssueOpen((v) => !v);
+                setFeedbackError(null);
+              }}
+              aria-expanded={issueOpen}
+              className="btn-base btn-secondary !min-h-[42px] !px-4"
+            >
+              <Icon name="flag" size={15} />
+              <span>{t('feedback.reportButton')}</span>
+            </button>
+          </div>
+
+          {likesCount > 0 && (
+            <span className="text-xs text-[var(--text-3)] mono tabular-nums">
+              {t('feedback.likesCount', { n: formatNumber(locale, likesCount, 0) })}
+            </span>
+          )}
+        </div>
+
+        {liked && (
+          <p className="text-xs font-medium text-[var(--good)]">{t('feedback.likeThanks')}</p>
+        )}
+
+        {issueSent && (
+          <Banner kind="info" icon="check">
+            {t('feedback.issueSent')}
+          </Banner>
+        )}
+
+        {feedbackError && (
+          <Banner kind="bad" icon="alert">
+            {feedbackError}
+          </Banner>
+        )}
+
+        {issueOpen && (
+          <form className="pt-4 border-t border-[var(--border)] space-y-4" onSubmit={handleIssueSubmit}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label htmlFor="fb-category" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('feedback.categoryLabel')}
+                </label>
+                <select
+                  id="fb-category"
+                  className="input-control"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as FeedbackCategory)}
+                >
+                  {FEEDBACK_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {t(`feedback.category.${cat}` as MessageKey)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="fb-email" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('feedback.emailLabel')}
+                </label>
+                <input
+                  id="fb-email"
+                  type="email"
+                  className="input-control"
+                  value={contactEmail}
+                  maxLength={120}
+                  placeholder={t('feedback.emailPlaceholder')}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="fb-message" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('feedback.messageLabel')}
+              </label>
+              <textarea
+                id="fb-message"
+                rows={3}
+                className="input-control"
+                value={message}
+                maxLength={1500}
+                placeholder={t('feedback.messagePlaceholder')}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  if (feedbackError) setFeedbackError(null);
+                }}
+                required
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[var(--text-3)] mono">
+                {t('feedback.contextNote', { summary: contextSummary })}
+              </p>
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn-base btn-secondary !min-h-[38px]" onClick={() => setIssueOpen(false)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="submit" className="btn-base btn-primary !min-h-[38px]" disabled={issueBusy}>
+                  <Icon name="check" size={15} />
+                  <span>{issueBusy ? t('feedback.submitting') : t('feedback.submitIssue')}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
   );
 }
 

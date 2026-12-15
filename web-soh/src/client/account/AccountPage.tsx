@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
+import { formatMoney, type Order, type OrderItem, type OrderStatus } from '../../shared/shop';
 import {
+  cancelMyOrder,
   changePassword,
   closeAccount,
   createPassport,
@@ -11,9 +13,11 @@ import {
   myPassports,
   myReportPdfUrl,
   myReports,
+  myShopOrders,
   resendVerification,
   signOutAccount,
   signOutEverywhere,
+  updateMyOrder,
   updatePassport,
   updateProfile,
   verifyEmail,
@@ -29,7 +33,7 @@ import { CarHistory } from './CarHistory';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
-type Tab = 'cars' | 'passports' | 'settings';
+type Tab = 'cars' | 'passports' | 'orders' | 'settings';
 
 const carName = (car: { make: string | null; model: string | null; year: number | null }, fallback: string): string =>
   [car.make, car.model, car.year].filter(Boolean).join(' ') || fallback;
@@ -38,10 +42,14 @@ export function AccountPage({
   session,
   onUser,
   onNavigate,
+  onReorder,
+  onOrdersChanged,
 }: {
   session: SessionInfo;
   onUser(user: AccountUser | null): void;
   onNavigate(path: string): void;
+  onReorder?(items: OrderItem[]): void;
+  onOrdersChanged?(): void;
 }) {
   const { t, locale } = usePreferences();
   const params = new URLSearchParams(window.location.search);
@@ -49,21 +57,30 @@ export function AccountPage({
   const [mode, setMode] = useState<SignInMode>(resetToken ? 'reset' : 'signIn');
   const [tab, setTab] = useState<Tab>(() => {
     const wanted = params.get('tab');
+    if (wanted === 'orders' && session.shopEnabled !== false) return 'orders';
     return wanted === 'passports' || wanted === 'settings' ? wanted : 'cars';
   });
   const [cars, setCars] = useState<CarRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [passports, setPassports] = useState<Passport[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
   const [error, setError] = useState<string | null>(null);
   const user = session.user;
 
   const reload = useCallback(async () => {
-    const [carList, reportList, passportList] = await Promise.all([myCars(), myReports(), myPassports()]);
+    const shopActive = session.shopEnabled !== false;
+    const [carList, reportList, passportList, orderList] = await Promise.all([
+      myCars(),
+      myReports(),
+      myPassports(),
+      shopActive ? myShopOrders().catch(() => ({ items: [] as Order[] })) : Promise.resolve({ items: [] as Order[] }),
+    ]);
     setCars(carList.items);
     setReports(reportList.items);
     setPassports(passportList.items);
-  }, []);
+    setOrders(orderList.items);
+  }, [session.shopEnabled]);
 
   useEffect(() => {
     if (!user) return;
@@ -131,9 +148,12 @@ export function AccountPage({
     );
   }
 
-  const tabs: Array<{ id: Tab; key: MessageKey; icon: 'car' | 'copy' | 'gear' }> = [
+  const showOrdersTab = session.shopEnabled !== false && (orders.length > 0 || tab === 'orders');
+
+  const tabs: Array<{ id: Tab; key: MessageKey; icon: 'car' | 'copy' | 'bag' | 'gear'; count?: number }> = [
     { id: 'cars', key: 'account.cars', icon: 'car' },
     { id: 'passports', key: 'passport.shared', icon: 'copy' },
+    ...(showOrdersTab ? [{ id: 'orders' as const, key: 'account.orders' as const, icon: 'bag' as const, count: orders.length }] : []),
     { id: 'settings', key: 'account.settings', icon: 'gear' },
   ];
 
@@ -207,7 +227,10 @@ export function AccountPage({
             }`}
           >
             <Icon name={item.icon} size={15} />
-            {t(item.key)}
+            <span>{t(item.key)}</span>
+            {item.count !== undefined && item.count > 0 && (
+              <span className="mono text-[11px] font-semibold text-[var(--text-3)] tabular-nums">({item.count})</span>
+            )}
           </button>
         ))}
       </div>
@@ -256,6 +279,18 @@ export function AccountPage({
           onDelete={async (id) => {
             await deletePassport(id);
             await reload();
+          }}
+        />
+      )}
+
+      {tab === 'orders' && (
+        <OrdersTab
+          orders={orders}
+          onNavigate={onNavigate}
+          onReorder={onReorder}
+          onOrderChanged={async (updated) => {
+            setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+            onOrdersChanged?.();
           }}
         />
       )}
@@ -794,6 +829,378 @@ function SettingsTab({
           </button>
         </div>
       </Card>
+    </div>
+  );
+}
+
+const ORDER_STATUS_TONE: Record<OrderStatus, 'good' | 'watch' | 'bad' | 'info' | 'unknown'> = {
+  pending: 'watch',
+  confirmed: 'info',
+  shipped: 'good',
+  cancelled: 'bad',
+};
+
+const ORDER_STEPS: Array<'pending' | 'confirmed' | 'shipped'> = ['pending', 'confirmed', 'shipped'];
+
+function OrdersTab({
+  orders,
+  onNavigate,
+  onReorder,
+  onOrderChanged,
+}: {
+  orders: Order[];
+  onNavigate(path: string): void;
+  onReorder?(items: OrderItem[]): void;
+  onOrderChanged(order: Order): Promise<void> | void;
+}) {
+  const { t, locale } = usePreferences();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
+
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [notes, setNotes] = useState('');
+
+  if (orders.length === 0) {
+    return (
+      <Card title={t('shop.myOrders')} icon="bag">
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-2)]">{t('shop.noOrders')}</p>
+          <button type="button" className="btn-base btn-ink" onClick={() => onNavigate('/shop')}>
+            <Icon name="bag" size={15} />
+            <span>{t('shop.browse')}</span>
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
+  const activeCount = orders.filter((o) => o.status === 'pending' || o.status === 'confirmed').length;
+
+  const beginEdit = (order: Order) => {
+    setConfirmCancelId(null);
+    setFeedback(null);
+    setEditingId(order.id);
+    setPhone(order.customerPhone);
+    setAddress(order.shippingAddress);
+    setCity(order.shippingCity);
+    setPostalCode(order.postalCode);
+    setNotes(order.notes ?? '');
+  };
+
+  const saveEdit = async (event: FormEvent, orderId: string) => {
+    event.preventDefault();
+    setBusyId(orderId);
+    setFeedback(null);
+    try {
+      const res = await updateMyOrder(orderId, {
+        customerPhone: phone.trim(),
+        shippingAddress: address.trim(),
+        shippingCity: city.trim(),
+        postalCode: postalCode.trim(),
+        notes: notes.trim() || null,
+      });
+      await onOrderChanged(res.order);
+      setEditingId(null);
+      setFeedback({ kind: 'info', text: t('shop.deliveryUpdated') });
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: (e as Error).message });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const cancelOrder = async (orderId: string) => {
+    setBusyId(orderId);
+    setConfirmCancelId(null);
+    setFeedback(null);
+    try {
+      const res = await cancelMyOrder(orderId);
+      await onOrderChanged(res.order);
+      setEditingId(null);
+      setFeedback({ kind: 'info', text: t('shop.orderCancelled') });
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: (e as Error).message });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-[var(--text-2)]">{t('shop.ordersSubtitle')}</p>
+        {activeCount > 0 && (
+          <span className="mono text-xs font-semibold text-[var(--accent)] tabular-nums">
+            {t('shop.activeOrdersCount', { n: activeCount })}
+          </span>
+        )}
+      </div>
+
+      {feedback && (
+        <Banner kind={feedback.kind} icon={feedback.kind === 'info' ? 'check' : 'alert'}>
+          {feedback.text}
+        </Banner>
+      )}
+
+      {orders.map((order) => {
+        const isEditing = editingId === order.id;
+        const isConfirmCancel = confirmCancelId === order.id;
+        const isBusy = busyId === order.id;
+        const stepIdx = order.status === 'shipped' ? 2 : order.status === 'confirmed' ? 1 : order.status === 'pending' ? 0 : -1;
+
+        return (
+          <Card
+            key={order.id}
+            title={order.orderNumber}
+            subtitle={formatDateTime(locale, new Date(order.createdAt).toISOString())}
+            icon="package"
+            actions={
+              <div className="flex items-center gap-3">
+                <span className="mono text-sm sm:text-base font-bold text-[var(--text)] tabular-nums">
+                  {formatMoney(order.totalCents, order.currency, locale)}
+                </span>
+                <StatusText tone={ORDER_STATUS_TONE[order.status]}>{t(`shop.status.${order.status}` as MessageKey)}</StatusText>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              {order.status !== 'cancelled' && (
+                <ol className="grid grid-cols-3 gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-1.5">
+                  {ORDER_STEPS.map((st, idx) => {
+                    const reached = idx <= stepIdx;
+                    const current = idx === stepIdx;
+                    return (
+                      <li
+                        key={st}
+                        className={`flex items-center justify-center gap-1.5 rounded-[5px] px-2 py-1.5 text-xs font-semibold transition-colors ${
+                          current
+                            ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-xs'
+                            : reached
+                              ? 'text-[var(--good)]'
+                              : 'text-[var(--text-3)]'
+                        }`}
+                      >
+                        <Icon name={reached && !current ? 'check' : current && st === 'shipped' ? 'check' : 'package'} size={13} />
+                        <span className="truncate">{t(`shop.orderStep.${st}` as MessageKey)}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+
+              <ul className="divide-y divide-[var(--border)] text-sm">
+                {order.items.map((item) => (
+                  <li key={`${order.id}-${item.productId}`} className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[var(--text)]">
+                      {item.title}{' '}
+                      <span className="mono text-xs text-[var(--text-3)] tabular-nums">
+                        × {item.quantity} ({formatMoney(item.unitPriceCents, order.currency, locale)})
+                      </span>
+                    </span>
+                    <span className="mono font-semibold text-[var(--text)] tabular-nums">
+                      {formatMoney(item.lineTotalCents, order.currency, locale)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-2)] pt-1 border-t border-[var(--border)]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    {t('shop.subtotal')}: <strong className="mono text-[var(--text)]">{formatMoney(order.subtotalCents, order.currency, locale)}</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t('shop.shipping')}:{' '}
+                    <strong className={`mono ${order.shippingCents === 0 ? 'text-[var(--good)]' : 'text-[var(--text)]'}`}>
+                      {order.shippingCents === 0 ? t('shop.free') : formatMoney(order.shippingCents, order.currency, locale)}
+                    </strong>
+                  </span>
+                  {order.fxRate && order.currency === 'RON' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="mono text-[var(--text-3)]">1 EUR = {order.fxRate.toFixed(4)} RON</span>
+                    </>
+                  )}
+                </div>
+                <span className="mono font-bold text-[var(--text)]">
+                  {t('shop.total')}: {formatMoney(order.totalCents, order.currency, locale)}
+                </span>
+              </div>
+
+              {isEditing ? (
+                <form className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-4 space-y-3" onSubmit={(e) => void saveEdit(e, order.id)}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor={`ord-phone-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('shop.customerPhone')}
+                      </label>
+                      <input
+                        id={`ord-phone-${order.id}`}
+                        className="input-control"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        required
+                        minLength={5}
+                        maxLength={40}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`ord-zip-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('shop.postalCode')}
+                      </label>
+                      <input
+                        id={`ord-zip-${order.id}`}
+                        className="input-control mono"
+                        value={postalCode}
+                        onChange={(e) => setPostalCode(e.target.value)}
+                        required
+                        minLength={2}
+                        maxLength={24}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor={`ord-addr-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('shop.shippingAddress')}
+                      </label>
+                      <input
+                        id={`ord-addr-${order.id}`}
+                        className="input-control"
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        required
+                        minLength={4}
+                        maxLength={240}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`ord-city-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('shop.shippingCity')}
+                      </label>
+                      <input
+                        id={`ord-city-${order.id}`}
+                        className="input-control"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        required
+                        minLength={2}
+                        maxLength={100}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor={`ord-notes-${order.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                      {t('shop.notes')}
+                    </label>
+                    <textarea
+                      id={`ord-notes-${order.id}`}
+                      rows={2}
+                      className="input-control"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      maxLength={500}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button type="submit" className="btn-base btn-primary !min-h-[36px] !text-xs" disabled={isBusy}>
+                      <Icon name="check" size={14} />
+                      {t('shop.saveDelivery')}
+                    </button>
+                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !text-xs" disabled={isBusy} onClick={() => setEditingId(null)}>
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs text-[var(--text-2)] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[var(--text)]">{t('shop.shippingTo')}:</span>{' '}
+                    {order.shippingAddress}, {order.shippingCity} ({order.postalCode}) · {order.customerPhone}
+                    {order.notes ? ` · ${order.notes}` : ''}
+                  </div>
+                  <span>{t(`shop.payment.${order.paymentMethod}` as MessageKey)}</span>
+                </div>
+              )}
+
+              {order.status === 'confirmed' && (
+                <p className="text-xs text-[var(--text-3)]">{t('shop.confirmedLockedHint')}</p>
+              )}
+              {order.status === 'shipped' && (
+                <p className="text-xs text-[var(--text-3)]">{t('shop.shippedLockedHint')}</p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
+                {order.status === 'pending' && !isEditing && (
+                  <button
+                    type="button"
+                    className="btn-base btn-secondary !min-h-[36px] !text-xs"
+                    disabled={isBusy}
+                    onClick={() => beginEdit(order)}
+                  >
+                    <Icon name="pencil" size={14} />
+                    <span>{t('shop.editDelivery')}</span>
+                  </button>
+                )}
+
+                {(order.status === 'pending' || order.status === 'confirmed') && (
+                  isConfirmCancel ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-base btn-danger !min-h-[36px] !text-xs"
+                        disabled={isBusy}
+                        onClick={() => void cancelOrder(order.id)}
+                      >
+                        <Icon name="close" size={14} />
+                        <span>{t('shop.cancelOrderConfirm')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-base btn-secondary !min-h-[36px] !text-xs"
+                        disabled={isBusy}
+                        onClick={() => setConfirmCancelId(null)}
+                      >
+                        {t('shop.keepOrder')}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-base btn-danger !min-h-[36px] !text-xs"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setEditingId(null);
+                        setConfirmCancelId(order.id);
+                      }}
+                    >
+                      <Icon name="close" size={14} />
+                      <span>{t('shop.cancelOrder')}</span>
+                    </button>
+                  )
+                )}
+
+                {(order.status === 'shipped' || order.status === 'cancelled') && onReorder && (
+                  <button
+                    type="button"
+                    className="btn-base btn-secondary !min-h-[36px] !text-xs"
+                    onClick={() => onReorder(order.items)}
+                  >
+                    <Icon name="bag" size={14} />
+                    <span>{t('shop.orderAgain')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </Card>
+        );
+      })}
     </div>
   );
 }

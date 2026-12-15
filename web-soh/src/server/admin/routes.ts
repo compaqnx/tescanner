@@ -26,9 +26,12 @@ import { z } from 'zod';
 import { ADMIN_COOKIE, PASSWORD_MIN_LENGTH } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
+import { BackupError } from '../store/backup.js';
 import { databaseFile } from '../store/db.js';
 import { reportsToCsv } from '../store/reports.js';
 import { SettingsPatchSchema } from '../store/settings.js';
+import { OrderStatusPatchSchema, OrderValidationError, ProductCreateSchema, ProductPatchSchema } from '../store/shop.js';
+import { resolveShopPricingContext } from '../utils/fx.js';
 import { buildZip, collectProjectFiles } from '../utils/zip.js';
 import { adminAccount, clientEpoch } from './account.js';
 
@@ -60,6 +63,17 @@ const ReportQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
+const FeedbackQuerySchema = z.object({
+  kind: z.enum(['like', 'issue']).optional(),
+  status: z.enum(['open', 'acknowledged', 'resolved']).optional(),
+  q: z.string().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+const FeedbackPatchSchema = z.strictObject({
+  status: z.enum(['open', 'acknowledged', 'resolved']).optional(),
+  adminNote: z.string().max(1000).nullable().optional(),
+});
 
 function bad(reply: FastifyReply, error: z.ZodError) {
   return reply.code(400).send({ error: 'invalid input', issues: error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`) });
@@ -81,9 +95,18 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
           return reply.code(404).send({ error: 'not found' });
         }
         reply.header('Cache-Control', 'no-store');
+        reply.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
       });
+      admin.addContentTypeParser(
+        ['application/octet-stream', 'application/zip', 'application/x-sqlite3', 'application/gzip', 'application/x-gzip'],
+        { parseAs: 'buffer', bodyLimit: 32 * 1024 * 1024 },
+        (_request, payload, done) => {
+          done(null, payload);
+        },
+      );
       admin.addHook('preHandler', async (request, reply) => {
-        const open = request.routeOptions.url === '/api/admin/session' || request.routeOptions.url === '/api/admin/setup';
+        const url = request.routeOptions.url;
+        const open = url === `${config.adminApiPath}/session` || url === `${config.adminApiPath}/setup`;
         if (!open && !ctx.isAdmin(request)) return reply.code(401).send({ error: 'admin authentication required' });
       });
 
@@ -148,13 +171,19 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
 
       // ---------------------------------------------------------- overview
       admin.get('/stats', async (request) => {
-        const days = Math.min(Math.max(Number((request.query as { days?: string }).days) || 30, 1), 365);
+        const query = request.query as { days?: string; traffic?: string };
+        const days = Math.min(Math.max(Number(query.days) || 30, 1), 365);
+        const traffic = query.traffic === 'human' || query.traffic === 'bot' ? query.traffic : 'all';
+        const settings = store.settings.get();
         return {
           ...store.stats(days),
           activeCodes: store.codes.countActive(),
-          visits: store.visits.stats(days),
+          visits: store.visits.stats(days, traffic),
+          feedback: store.feedback.stats(),
           users: store.users.counts(Date.now() - days * 86_400_000),
           accountsEnabled: config.accountsEnabled,
+          mapApiKey: settings.mapApiKey || config.defaults.mapApiKey || '',
+          mapTileUrl: settings.mapTileUrl || config.defaults.mapTileUrl || '',
         };
       });
 
@@ -223,6 +252,8 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
           databaseBytes: file ? size(file) + size(`${file}-wal`) : 0,
           accountsEnabled: config.accountsEnabled,
           adminIpRestricted: config.adminAllowIps.length > 0,
+          adminPath: config.adminPath,
+          adminApiPath: config.adminApiPath,
           trustProxy: config.TRUST_PROXY === 'true',
         };
       });
@@ -340,7 +371,194 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
           .header('Content-Disposition', 'attachment; filename="tescanner-web-soh-updated.zip"')
           .send(archive);
       });
+
+      // ------------------------------------------------- backups & snapshots
+      admin.get('/backups', async () => ({ items: store.backups.listSnapshots() }));
+
+      admin.post('/backups', async (request, reply) => {
+        const parsed = z.strictObject({ label: z.string().trim().max(80).optional() }).safeParse(request.body ?? {});
+        if (!parsed.success) return bad(reply, parsed.error);
+        const snapshot = store.backups.createSnapshot(parsed.data.label ?? '', 'manual');
+        audit(request, `Backup snapshot created: "${snapshot.label}"`, { snapshotId: snapshot.id, counts: snapshot.counts });
+        return reply.code(201).send(snapshot);
+      });
+
+      admin.get('/backups/export', async (request, reply) => {
+        const format = (request.query as { format?: string }).format === 'db' ? 'db' : 'zip';
+        const out = format === 'db' ? store.backups.exportSqliteFile() : store.backups.exportBackupArchive();
+        audit(request, `Live ${format === 'db' ? 'SQLite database' : 'full backup archive'} exported`);
+        return reply
+          .header('Content-Type', format === 'db' ? 'application/x-sqlite3' : 'application/zip')
+          .header('Content-Disposition', `attachment; filename="${out.filename}"`)
+          .send(out.buffer);
+      });
+
+      admin.get('/backups/:id/download', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const format = (request.query as { format?: string }).format === 'db' ? 'db' : 'zip';
+        try {
+          const out = format === 'db' ? store.backups.exportSqliteFile(id) : store.backups.exportBackupArchive(id);
+          audit(request, `Backup snapshot downloaded (${format}): ${id}`);
+          return reply
+            .header('Content-Type', format === 'db' ? 'application/x-sqlite3' : 'application/zip')
+            .header('Content-Disposition', `attachment; filename="${out.filename}"`)
+            .send(out.buffer);
+        } catch (error) {
+          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
+          throw error;
+        }
+      });
+
+      admin.post('/backups/:id/restore', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        try {
+          const result = store.backups.restoreSnapshot(id);
+          if (adminAccount.isConfigured(store)) ctx.startAdminSession(reply);
+          audit(request, `Database restored from snapshot: "${result.restored.label}"`, {
+            snapshotId: id,
+            preRestoreId: result.preRestoreSnapshot.id,
+          });
+          return result;
+        } catch (error) {
+          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
+          throw error;
+        }
+      });
+
+      admin.post('/backups/restore', { bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
+        let raw: Buffer;
+        if (Buffer.isBuffer(request.body)) {
+          raw = request.body;
+        } else if (request.body && typeof request.body === 'object') {
+          const obj = request.body as Record<string, unknown>;
+          if (typeof obj.contentBase64 === 'string') {
+            raw = Buffer.from(obj.contentBase64, 'base64');
+          } else {
+            raw = Buffer.from(JSON.stringify(obj), 'utf8');
+          }
+        } else {
+          return reply.code(400).send({ error: 'invalid backup payload' });
+        }
+        try {
+          const result = store.backups.restoreFromBuffer(raw);
+          if (adminAccount.isConfigured(store)) ctx.startAdminSession(reply);
+          audit(request, 'Database restored from uploaded backup file', {
+            counts: result.restored,
+            preRestoreId: result.preRestoreSnapshot.id,
+          });
+          return result;
+        } catch (error) {
+          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
+          throw error;
+        }
+      });
+
+      admin.delete('/backups/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        try {
+          if (!store.backups.deleteSnapshot(id)) return reply.code(404).send({ error: 'not found' });
+          audit(request, `Backup snapshot deleted: ${id}`);
+          return reply.code(204).send();
+        } catch (error) {
+          if (error instanceof BackupError) return reply.code(error.statusCode).send({ error: error.message });
+          throw error;
+        }
+      });
+
+      // ----------------------------------------------------------- marketplace
+      admin.get('/shop/config', async () => resolveShopPricingContext(store, config));
+
+      admin.post('/shop/fx/refresh', async (request) => {
+        const pricing = await resolveShopPricingContext(store, config, { forceRefresh: true });
+        const refreshed = pricing.fxSource === 'bnr' || pricing.fxSource === 'ecb';
+        if (refreshed) {
+          audit(request, `Exchange rate refreshed (${pricing.fxSource.toUpperCase()}): 1 EUR = ${pricing.eurToRonRate} RON`);
+        }
+        return { refreshed, pricing };
+      });
+
+      admin.get('/products', async () => ({ items: store.shop.listProducts({ includeInactive: true }) }));
+
+      admin.post('/products', async (request, reply) => {
+        const parsed = ProductCreateSchema.safeParse(request.body);
+        if (!parsed.success) return bad(reply, parsed.error);
+        const created = store.shop.createProduct(parsed.data);
+        audit(request, `Product created: "${created.title}"`, { productId: created.id });
+        return reply.code(201).send(created);
+      });
+
+      admin.patch('/products/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const parsed = ProductPatchSchema.safeParse(request.body);
+        if (!parsed.success) return bad(reply, parsed.error);
+        const updated = store.shop.updateProduct(id, parsed.data);
+        if (!updated) return reply.code(404).send({ error: 'not found' });
+        audit(request, `Product updated: "${updated.title}"`, { productId: id });
+        return updated;
+      });
+
+      admin.delete('/products/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const existing = store.shop.getProduct(id);
+        if (!existing || !store.shop.deleteProduct(id)) return reply.code(404).send({ error: 'not found' });
+        audit(request, `Product deleted: "${existing.title}"`, { productId: id });
+        return reply.code(204).send();
+      });
+
+      admin.get('/orders', async (request) => {
+        const query = z
+          .object({
+            status: z.string().max(20).optional(),
+            q: z.string().max(100).optional(),
+            limit: z.coerce.number().int().min(1).max(500).optional(),
+            offset: z.coerce.number().int().min(0).optional(),
+          })
+          .parse(request.query);
+        return store.shop.listOrders(query);
+      });
+
+      admin.patch('/orders/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const parsed = OrderStatusPatchSchema.safeParse(request.body);
+        if (!parsed.success) return bad(reply, parsed.error);
+        try {
+          const updated = store.shop.updateOrderStatus(id, parsed.data.status);
+          if (!updated) return reply.code(404).send({ error: 'not found' });
+          audit(request, `Order ${updated.orderNumber} → ${updated.status}`, { orderId: id, status: updated.status });
+          return updated;
+        } catch (error) {
+          if (error instanceof OrderValidationError) return reply.code(error.statusCode).send({ error: error.message });
+          throw error;
+        }
+      });
+
+      // ------------------------------------------------- feedback & issues
+      admin.get('/feedback', async (request, reply) => {
+        const parsed = FeedbackQuerySchema.safeParse(request.query);
+        if (!parsed.success) return bad(reply, parsed.error);
+        return {
+          ...store.feedback.list(parsed.data),
+          stats: store.feedback.stats(),
+        };
+      });
+
+      admin.patch('/feedback/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const parsed = FeedbackPatchSchema.safeParse(request.body);
+        if (!parsed.success) return bad(reply, parsed.error);
+        const updated = store.feedback.update(id, parsed.data);
+        if (!updated) return reply.code(404).send({ error: 'not found' });
+        audit(request, `Feedback ${id.slice(0, 8)} updated → ${updated.status}`, { feedbackId: id, status: updated.status });
+        return updated;
+      });
+
+      admin.delete('/feedback/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        if (!store.feedback.delete(id)) return reply.code(404).send({ error: 'not found' });
+        audit(request, `Feedback deleted: ${id.slice(0, 8)}`);
+        return reply.code(204).send();
+      });
     },
-    { prefix: '/api/admin' },
+    { prefix: config.adminApiPath },
   );
 }

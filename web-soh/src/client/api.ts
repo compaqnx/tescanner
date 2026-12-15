@@ -2,6 +2,7 @@
 import type { Branding } from '../shared/branding';
 import type { HistoryPoint } from '../shared/history';
 import type { ScanReport } from '../shared/report';
+import type { Order, PaymentMethod, Product, ShopCurrency, ShopPublicConfig } from '../shared/shop';
 import type { Entitlements, Tier } from '../shared/tiers';
 
 export type Provider = 'google' | 'apple';
@@ -22,6 +23,11 @@ export interface SessionInfo {
   branding?: Branding;
   /** Maintenance message: logins and reports are paused. */
   maintenance?: string | null;
+  shopEnabled?: boolean;
+  visitorCountry?: string | null;
+  shopConfig?: ShopPublicConfig | null;
+  publicStats?: { finishedScans: number } | null;
+  feedbackStats?: { likes: number };
   tier: Tier;
   entitlements: Entitlements;
   accounts: { enabled: boolean; providers: Provider[]; canSendMail: boolean; passwordMinLength: number };
@@ -109,8 +115,9 @@ export async function getBranding(): Promise<Branding> {
   return json<Branding>(await fetch('/api/branding', { credentials: 'same-origin' }));
 }
 
-export async function getSession(): Promise<SessionInfo> {
-  return json<SessionInfo>(await fetch('/api/session', { credentials: 'same-origin' }));
+export async function getSession(tz?: string): Promise<SessionInfo> {
+  const qs = tz ? `?tz=${encodeURIComponent(tz.slice(0, 64))}` : '';
+  return json<SessionInfo>(await fetch(`/api/session${qs}`, { credentials: 'same-origin' }));
 }
 
 export async function login(code: string): Promise<boolean> {
@@ -189,6 +196,44 @@ export function reportEvent(event: {
   }).catch(() => undefined);
 }
 
+export interface VisitPingOptions {
+  pageView?: boolean;
+  tz?: string;
+  ref?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  gclid?: boolean;
+  fbclid?: boolean;
+  msclkid?: boolean;
+}
+
+/** Reports active foreground dwell duration and optional page view / attribution (no cookies or IPs stored). */
+export function pingVisit(deltaMs: number, options?: VisitPingOptions): void {
+  const clamped = Math.min(Math.max(0, Math.round(deltaMs)), 120_000);
+  const hasAttr = Boolean(
+    options?.ref || options?.utmSource || options?.utmMedium || options?.gclid || options?.fbclid || options?.msclkid,
+  );
+  if (clamped === 0 && !options?.pageView && !hasAttr) return;
+  const body = JSON.stringify({
+    deltaMs: clamped,
+    ...(options?.pageView ? { pageView: true } : {}),
+    ...(options?.tz ? { tz: options.tz.slice(0, 64) } : {}),
+    ...(options?.ref ? { ref: options.ref.slice(0, 500) } : {}),
+    ...(options?.utmSource ? { utmSource: options.utmSource.slice(0, 80) } : {}),
+    ...(options?.utmMedium ? { utmMedium: options.utmMedium.slice(0, 80) } : {}),
+    ...(options?.gclid ? { gclid: true } : {}),
+    ...(options?.fbclid ? { fbclid: true } : {}),
+    ...(options?.msclkid ? { msclkid: true } : {}),
+  });
+  void fetch('/api/visits/ping', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
 // ------------------------------------------------------------- accounts
 
 export const signUp = (input: { email: string; password: string; name?: string; locale?: string }) =>
@@ -252,3 +297,63 @@ export const carHistory = (reportId: string) =>
     'GET',
     `/api/account/cars/${encodeURIComponent(reportId)}/history`,
   );
+
+// ------------------------------------------------------------- marketplace
+
+export const listShopProducts = (options?: string | { category?: string; tz?: string }) => {
+  const category = typeof options === 'string' ? options : options?.category;
+  const tz = typeof options === 'object' ? options?.tz : undefined;
+  const search = new URLSearchParams();
+  if (category) search.set('category', category);
+  if (tz) search.set('tz', tz.slice(0, 64));
+  const qs = search.toString();
+  return call<{ items: Product[]; visitorCountry?: string | null; config?: ShopPublicConfig }>(
+    'GET',
+    qs ? `/api/shop/products?${qs}` : '/api/shop/products',
+  );
+};
+
+export const createShopOrder = (input: {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  shippingAddress: string;
+  shippingCity: string;
+  postalCode: string;
+  notes?: string;
+  paymentMethod: PaymentMethod;
+  currency?: ShopCurrency;
+  items: Array<{ productId: string; quantity: number }>;
+}) => call<{ order: Order }>('POST', '/api/shop/orders', input);
+
+export const myShopOrders = () => call<{ items: Order[] }>('GET', '/api/shop/my-orders');
+
+export const updateMyOrder = (
+  id: string,
+  patch: { customerPhone: string; shippingAddress: string; shippingCity: string; postalCode: string; notes?: string | null },
+) => call<{ order: Order }>('PATCH', `/api/shop/my-orders/${encodeURIComponent(id)}`, patch);
+
+export const cancelMyOrder = (id: string) => call<{ order: Order }>('POST', `/api/shop/my-orders/${encodeURIComponent(id)}/cancel`);
+
+// ------------------------------------------------------------- feedback
+
+export type FeedbackCategory = 'connection' | 'readings' | 'vehicle_support' | 'pdf_report' | 'other';
+
+export const submitFeedback = (input: {
+  kind: 'like' | 'issue';
+  scanId?: string;
+  category?: FeedbackCategory;
+  message?: string;
+  contactEmail?: string;
+  locale?: string;
+  context?: {
+    profileId?: string;
+    make?: string;
+    model?: string;
+    year?: number;
+    transport?: 'ble' | 'serial' | 'simulator';
+    soh?: number;
+    verdict?: string;
+  };
+}) => call<{ id: string; kind: 'like' | 'issue'; duplicate: boolean; totalLikes: number }>('POST', '/api/feedback', input);
+

@@ -9,6 +9,15 @@ import type { EventInput } from './store/events.js';
 import type { Store } from './store/index.js';
 import type { UserRecord } from './store/users.js';
 import { visitorDay, visitorKey, type VisitorKind } from './store/visits.js';
+import {
+  deviceFromUserAgent,
+  extractPublicIp,
+  getCachedIpLocation,
+  locationFromHeaders,
+  lookupPublicIpLocation,
+  mergeLocations,
+} from './utils/geo.js';
+import { classifyTraffic, classifyTrafficSource } from './utils/traffic.js';
 
 export interface ClientSession {
   code: AccessCode | null;
@@ -22,6 +31,20 @@ export interface Caller {
 }
 
 export type CookieSameSite = 'strict' | 'lax' | 'none';
+
+export interface VisitAction {
+  scan?: boolean;
+  report?: boolean;
+  durationDeltaMs?: number;
+  pageView?: boolean;
+  tz?: string;
+  ref?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  hasGclid?: boolean;
+  hasFbclid?: boolean;
+  hasMsclkid?: boolean;
+}
 
 export interface Context {
   config: Config;
@@ -39,7 +62,7 @@ export interface Context {
   caller(request: FastifyRequest): Caller;
   cookieOptions(maxAgeSeconds: number, sameSite?: CookieSameSite): { httpOnly: true; sameSite: CookieSameSite; secure: boolean; path: '/'; maxAge: number };
   /** Counts the visitor behind this request (no cookie, no stored IP). */
-  countVisit(request: FastifyRequest, kind: VisitorKind, action?: { scan?: boolean; report?: boolean }): void;
+  countVisit(request: FastifyRequest, kind: VisitorKind, action?: VisitAction): void;
   log(request: FastifyRequest | null, event: EventInput): void;
   /** An absolute link to a page of this service: PUBLIC_URL, else the address the request came to. */
   publicLink(request: FastifyRequest | null, path: string): string;
@@ -124,8 +147,54 @@ export function createContext(config: Config, store: Store): Context {
 
     countVisit(request, kind, action) {
       try {
-        const key = visitorKey(secret, visitorDay(), request.ip, String(request.headers['user-agent'] ?? ''));
-        store.visits.record(key, kind, action);
+        const ua = String(request.headers['user-agent'] ?? '');
+        const day = visitorDay();
+        const key = visitorKey(secret, day, request.ip, ua);
+        const traffic = classifyTraffic(ua);
+        const sourceInfo = classifyTrafficSource({
+          referrer: action?.ref ?? (typeof request.headers.referer === 'string' ? request.headers.referer : null),
+          utmSource: action?.utmSource,
+          utmMedium: action?.utmMedium,
+          hasGclid: action?.hasGclid,
+          hasFbclid: action?.hasFbclid,
+          hasMsclkid: action?.hasMsclkid,
+          isBot: traffic.isBot,
+          botLabel: traffic.botLabel,
+          siteHost: typeof request.headers.host === 'string' ? request.headers.host : null,
+        });
+        const headerLoc = locationFromHeaders(request.headers, action?.tz);
+        const device = deviceFromUserAgent(ua);
+        const publicIp = !traffic.isBot && !headerLoc.city && config.NODE_ENV !== 'test' ? extractPublicIp(request.ip) : null;
+        const cached = publicIp ? getCachedIpLocation(publicIp) : undefined;
+        const loc = mergeLocations(headerLoc, cached ?? null);
+
+        store.visits.record(key, kind, {
+          scan: action?.scan,
+          report: action?.report,
+          durationDeltaMs: action?.durationDeltaMs,
+          pageView: action?.pageView,
+          country: loc.country,
+          region: loc.region,
+          city: loc.city,
+          lat: loc.lat,
+          lon: loc.lon,
+          device,
+          isBot: traffic.isBot,
+          botKind: traffic.botKind,
+          botLabel: traffic.botLabel,
+          source: sourceInfo.source,
+          sourceCategory: sourceInfo.category,
+        });
+
+        if (publicIp && cached === undefined) {
+          void lookupPublicIpLocation(publicIp)
+            .then((geo) => {
+              if (geo && (geo.city || geo.country || geo.lat !== null)) {
+                store.visits.enrichLocation(day, key, geo);
+              }
+            })
+            .catch(() => undefined);
+        }
       } catch (error) {
         request.log.error({ err: error }, 'visit count failed');
       }

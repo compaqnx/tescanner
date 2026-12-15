@@ -34,6 +34,24 @@ export const SettingsSchema = z.strictObject({
   maintenanceMessage: z.string().trim().max(300),
   /** How long a client stays signed in after entering a code. */
   sessionTtlHours: z.number().min(0.25).max(720),
+  /** When false, the marketplace page, nav menu, and order/catalog APIs are hidden/disabled. */
+  shopEnabled: z.boolean(),
+  /** Show finished scans/reports counter at the bottom of the homepage. */
+  scanCounterEnabled: z.boolean(),
+  /** Baseline offset added to the finished scans counter shown to visitors. */
+  scanCounterOffset: z.number().int().min(0).max(10_000_000),
+  /** Optional map API key (for CARTO basemaps, Stadia, etc.) to remove watermarks. */
+  mapApiKey: z.string().trim().max(200).default(''),
+  /** Optional custom XYZ map tile URL template (e.g. https://.../{z}/{x}/{y}.png). */
+  mapTileUrl: z.string().trim().max(300).default(''),
+  /** Exchange rate mode for EUR -> RON storefront conversion: 'auto' (BNR/ECB) or 'manual'. */
+  fxMode: z.enum(['auto', 'manual']).default('auto'),
+  /** Manual EUR -> RON rate (used when fxMode is 'manual' or as offline fallback). */
+  fxManualEurToRon: z.number().min(2).max(20).default(4.98),
+  /** Base shipping fee in EUR cents (0 = free shipping on all orders). */
+  shopShippingFeeCents: z.number().int().min(0).max(500_000).default(1200),
+  /** Minimum subtotal in EUR cents for free shipping (0 = always charge shipping fee when > 0). */
+  shopFreeShippingMinCents: z.number().int().min(0).max(5_000_000).default(15000),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const SettingsPatchSchema = SettingsSchema.partial();
@@ -63,6 +81,11 @@ export class SettingsStore {
   }
 
   get(): Settings {
+    return this.cache;
+  }
+
+  reload(): Settings {
+    this.cache = this.load();
     return this.cache;
   }
 

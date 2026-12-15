@@ -7,7 +7,7 @@ import { useDebounced } from '../hooks';
 import { useAdminT, type AdminKey } from '../i18n';
 
 const LEVELS = ['info', 'warn', 'error'] as const;
-const TYPES = ['auth', 'scan', 'connect', 'report', 'admin', 'system'] as const;
+const TYPES = ['auth', 'scan', 'connect', 'report', 'feedback', 'admin', 'system'] as const;
 const LEVEL_TONE = { info: 'info', warn: 'watch', error: 'bad' } as const;
 const PAGE = 100;
 

@@ -8,40 +8,74 @@ import { defineConfig, type Plugin } from 'vite';
 const cert = 'certs/dev-cert.pem';
 const key = 'certs/dev-key.pem';
 const https = existsSync(cert) && existsSync(key) ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
-const apiPort = process.env.PORT ?? '8787';
+const apiPort = process.env.API_PORT ?? '8787';
 
-function adminDevRewrite(): Plugin {
+const rawAdminPath = (process.env.ADMIN_PATH ?? '').trim().replace(/\/+$/, '');
+const adminPath = /^\/[a-zA-Z0-9_-]{4,64}$/.test(rawAdminPath) ? rawAdminPath : '/ops-7k9m2p';
+const adminApiPath = adminPath === '/admin' ? '/api/admin' : `/api/_${adminPath.slice(1)}`;
+
+function adminDevPlugin(): Plugin {
   return {
     name: 'admin-dev-rewrite',
     configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        if (req.url && (req.url === '/admin' || req.url.startsWith('/admin?') || req.url === '/admin/')) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '/').split('?')[0]!;
+        if (pathname === '/admin.html' || (adminPath !== '/admin' && (pathname === '/admin' || pathname.startsWith('/admin/')))) {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end('{"error":"not found"}');
+          return;
+        }
+        if (pathname === adminPath || pathname === `${adminPath}/`) {
           req.url = '/admin.html';
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+          res.setHeader('Cache-Control', 'no-store');
         }
         next();
       });
+    },
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, ctx) {
+        if (ctx.server && ctx.filename.endsWith('admin.html')) {
+          return html.replace(
+            '</head>',
+            `    <meta name="admin-api-base" content="${adminApiPath}" />\n  </head>`,
+          );
+        }
+        return html;
+      },
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), adminDevRewrite()],
+  plugins: [react(), tailwindcss(), adminDevPlugin()],
   server: {
-    port: 5173,
+    host: '0.0.0.0',
+    port: Number(process.env.WEB_PORT ?? '3000'),
+    allowedHosts: true,
     https,
+    hmr: process.env.DISABLE_HMR !== 'true',
+    watch: process.env.DISABLE_HMR === 'true' ? null : {},
     proxy: {
       '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
       '/p': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
+      '/robots.txt': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
+      '/sitemap.xml': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
+      '/llms.txt': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
+      '/llms-full.txt': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
     },
   },
   build: {
     outDir: 'dist/client',
-    emptyOutDir: true,
     rollupOptions: {
-      input: {
-        main: 'index.html',
-        admin: 'admin.html',
-      },
+      // Two pages: the scanner and the admin area (separate bundles).
+      input: { main: 'index.html', admin: 'admin.html' },
     },
+    emptyOutDir: true,
+    sourcemap: false,
   },
 });

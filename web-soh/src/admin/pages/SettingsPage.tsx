@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { DEFAULT_BRAND_COLOR, DEFAULT_SITE_NAME, deriveBrandPalette, normalizeHexColor } from '../../shared/branding';
+import { formatDateTime } from '../../shared/i18n';
 import { usePreferences } from '../../client/app/preferences';
-import { Banner, BrandMark, Card, Icon } from '../../client/components/ui';
-import { adminApi, type Settings } from '../api';
+import { Banner, BrandMark, Card, Icon, StatusText } from '../../client/components/ui';
+import { adminApi, type Settings, type SnapshotSummary } from '../api';
 import { useLoad } from '../hooks';
 import { useAdminT } from '../i18n';
 
@@ -48,6 +49,7 @@ export function SettingsPage() {
   const { setBranding } = usePreferences();
   const loaded = useLoad(() => adminApi.settings(), []);
   const system = useLoad(() => adminApi.system(), []);
+  const stats = useLoad(() => adminApi.stats(30), []);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [message, setMessage] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -275,12 +277,125 @@ export function SettingsPage() {
         </Card>
 
         <Card title={t('settings.general')} icon="gear">
-          <div className="space-y-1.5 max-w-md">
-            <label htmlFor="company" className="block text-sm font-medium text-[var(--text-2)]">
-              {t('settings.company')}
+          <div className="space-y-4 max-w-xl">
+            <div className="space-y-1.5 max-w-md">
+              <label htmlFor="company" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('settings.company')}
+              </label>
+              <input id="company" className="input-control" value={draft.companyName} maxLength={80} onChange={(e) => set('companyName', e.target.value)} />
+              <p className="text-xs text-[var(--text-3)]">{t('settings.companyHint')}</p>
+            </div>
+
+            <label className="flex items-start gap-3 text-sm cursor-pointer pt-2 border-t border-[var(--border)]">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                checked={draft.shopEnabled}
+                onChange={(e) => set('shopEnabled', e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <strong className="block text-[var(--text)]">{t('shop.storefrontStatus')}</strong>
+                <span className="block text-xs text-[var(--text-2)]">
+                  {draft.shopEnabled ? t('shop.storefrontActiveHint') : t('shop.storefrontDisabledHint')}
+                </span>
+              </span>
             </label>
-            <input id="company" className="input-control" value={draft.companyName} maxLength={80} onChange={(e) => set('companyName', e.target.value)} />
-            <p className="text-xs text-[var(--text-3)]">{t('settings.companyHint')}</p>
+          </div>
+        </Card>
+
+        <Card title={t('settings.scanCounter')} icon="chart">
+          <div className="space-y-4 max-w-xl">
+            <label className="flex items-start gap-3 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                checked={draft.scanCounterEnabled}
+                onChange={(e) => set('scanCounterEnabled', e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <strong className="block text-[var(--text)]">{t('settings.scanCounterEnabled')}</strong>
+                <span className="block text-xs text-[var(--text-2)]">{t('settings.scanCounterEnabledHint')}</span>
+              </span>
+            </label>
+
+            <div className="space-y-1.5 max-w-xs">
+              <label htmlFor="scanCounterOffset" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('settings.scanCounterOffset')}
+              </label>
+              <input
+                id="scanCounterOffset"
+                className="input-control mono tabular-nums"
+                type="number"
+                min={0}
+                max={10_000_000}
+                step={1}
+                value={draft.scanCounterOffset}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  set('scanCounterOffset', Number.isFinite(n) && n >= 0 ? Math.min(10_000_000, n) : 0);
+                }}
+              />
+              <p className="text-xs text-[var(--text-3)]">{t('settings.scanCounterOffsetHint')}</p>
+            </div>
+
+            {stats.data && (
+              <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs font-medium mono tabular-nums text-[var(--text)]">
+                {t('settings.scanCounterPreview', {
+                  actual: stats.data.allTime.finishedScans,
+                  offset: draft.scanCounterOffset,
+                  total: stats.data.allTime.finishedScans + draft.scanCounterOffset,
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Card title={t('settings.map')} icon="globe">
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--text-2)] leading-relaxed">
+              {t('settings.mapIntro')}
+            </p>
+
+            <div className="space-y-1.5 max-w-lg">
+              <label htmlFor="mapApiKey" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('settings.mapApiKey')}
+              </label>
+              <input
+                id="mapApiKey"
+                className="input-control mono"
+                type="text"
+                placeholder="e.g. carto_live_... or custom key"
+                value={draft.mapApiKey}
+                onChange={(e) => set('mapApiKey', e.target.value)}
+              />
+              <p className="text-xs text-[var(--text-3)] leading-relaxed">
+                {t('settings.mapApiKeyHint')}{' '}
+                <a
+                  href="https://carto.com/basemaps/apikey/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[var(--accent)] underline underline-offset-2 hover:opacity-85 font-semibold"
+                >
+                  carto.com/basemaps/apikey
+                </a>
+                . {t('settings.mapApiKeyEnvHint')}
+              </p>
+            </div>
+
+            <div className="space-y-1.5 max-w-lg">
+              <label htmlFor="mapTileUrl" className="block text-sm font-medium text-[var(--text-2)]">
+                {t('settings.mapTileUrl')}
+              </label>
+              <input
+                id="mapTileUrl"
+                className="input-control mono text-xs"
+                type="text"
+                placeholder="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+                value={draft.mapTileUrl}
+                onChange={(e) => set('mapTileUrl', e.target.value)}
+              />
+              <p className="text-xs text-[var(--text-3)]">{t('settings.mapTileUrlHint')}</p>
+            </div>
           </div>
         </Card>
 
@@ -406,15 +521,340 @@ export function SettingsPage() {
         </div>
       </form>
 
+      {/* Database + reports/passports/orders backup & snapshot restore */}
+      <BackupCard
+        onRestored={() => {
+          loaded.reload();
+          system.reload();
+          stats.reload();
+        }}
+      />
+
       {/* In-page ZIP export + unpack script for iframe previews */}
       <ExportCard />
 
       <PasswordCard />
 
       <Card title={t('settings.security')} icon="lock">
-        {system.data && <p className="text-sm text-[var(--text-2)]">{system.data.adminIpRestricted ? t('settings.ipRestricted') : t('settings.ipOpen')}</p>}
+        {system.data && (
+          <div className="space-y-3 text-sm text-[var(--text-2)]">
+            <p>{system.data.adminIpRestricted ? t('settings.ipRestricted') : t('settings.ipOpen')}</p>
+            {system.data.adminPath && (
+              <div className="pt-3 border-t border-[var(--border)] space-y-1">
+                <div className="text-xs font-medium text-[var(--text-3)]">{t('settings.adminPath')}</div>
+                <div className="mono text-sm font-semibold text-[var(--text)]">{system.data.adminPath}</div>
+                <p className="text-xs text-[var(--text-3)]">{t('settings.adminPathHint')}</p>
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function BackupCard({ onRestored }: { onRestored(): void }) {
+  const t = useAdminT();
+  const { locale } = usePreferences();
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [label, setLabel] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'info' | 'bad'; text: string } | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+
+  const loadSnapshots = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await adminApi.backups();
+      setSnapshots(res.items);
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    void loadSnapshots();
+  }, [loadSnapshots]);
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    setCreating(true);
+    setFeedback(null);
+    try {
+      await adminApi.createBackup(label.trim() || undefined);
+      setLabel('');
+      await loadSnapshots();
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const restoreById = async (id: string) => {
+    setRestoringId(id);
+    setConfirmRestoreId(null);
+    setFeedback(null);
+    try {
+      const res = await adminApi.restoreSnapshot(id);
+      setFeedback({ kind: 'info', text: t('backups.restored', { preLabel: res.preRestoreSnapshot.label }) });
+      await loadSnapshots();
+      onRestored();
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const onFilePick = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    setFeedback(null);
+    setPendingFile(file);
+  };
+
+  const applyUploadedFile = async () => {
+    if (!pendingFile) return;
+    setUploading(true);
+    setFeedback(null);
+    try {
+      const res = await adminApi.restoreBackupFile(pendingFile);
+      setPendingFile(null);
+      setFeedback({ kind: 'info', text: t('backups.restored', { preLabel: res.preRestoreSnapshot.label }) });
+      await loadSnapshots();
+      onRestored();
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeSnapshot = async (id: string) => {
+    setConfirmDeleteId(null);
+    setFeedback(null);
+    try {
+      await adminApi.deleteBackup(id);
+      await loadSnapshots();
+    } catch (e) {
+      setFeedback({ kind: 'bad', text: t('common.error', { message: (e as Error).message }) });
+    }
+  };
+
+  return (
+    <Card title={t('settings.backups')} icon="package">
+      <div className="space-y-5">
+        <p className="text-sm text-[var(--text-2)] max-w-3xl">{t('settings.backupsHint')}</p>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <form className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]" onSubmit={create}>
+            <input
+              className="input-control !w-56 flex-1 min-w-[180px] max-w-xs"
+              placeholder={t('backups.labelPlaceholder')}
+              value={label}
+              maxLength={80}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+            <button type="submit" className="btn-base btn-primary" disabled={creating}>
+              <Icon name="plus" size={15} />
+              <span>{creating ? t('backups.creating') : t('backups.create')}</span>
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={adminApi.exportBackupUrl('zip')} className="btn-base btn-ink" download>
+              <Icon name="download" size={15} />
+              <span>{t('backups.downloadZip')}</span>
+            </a>
+            <a href={adminApi.exportBackupUrl('db')} className="btn-base btn-secondary" download>
+              <Icon name="download" size={15} />
+              <span>{t('backups.downloadDb')}</span>
+            </a>
+            <input
+              ref={uploadRef}
+              type="file"
+              accept=".zip,.db,.sqlite,.json,.gz"
+              onChange={onFilePick}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              className="btn-base btn-secondary"
+              disabled={uploading}
+              onClick={() => uploadRef.current?.click()}
+            >
+              <Icon name="refresh" size={15} />
+              <span>{t('backups.uploadRestore')}</span>
+            </button>
+          </div>
+        </div>
+
+        {pendingFile && (
+          <div className="rounded-[8px] border border-[color-mix(in_srgb,var(--watch)_40%,transparent)] bg-[var(--watch-soft)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm text-[var(--text)]">
+              {t('backups.uploadSelected', { name: pendingFile.name, size: formatBytes(pendingFile.size) })}
+            </p>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-base btn-danger !min-h-[34px] !text-xs" disabled={uploading} onClick={applyUploadedFile}>
+                <Icon name="refresh" size={14} />
+                <span>{uploading ? t('backups.restoring') : t('backups.uploadConfirm')}</span>
+              </button>
+              <button type="button" className="btn-base btn-secondary !min-h-[34px] !text-xs" disabled={uploading} onClick={() => setPendingFile(null)}>
+                {t('common.cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {feedback && (
+          <Banner kind={feedback.kind} icon={feedback.kind === 'info' ? 'check' : 'alert'}>
+            {feedback.text}
+          </Banner>
+        )}
+
+        <div className="border-t border-[var(--border)] pt-4">
+          {loading && snapshots.length === 0 ? (
+            <p className="text-sm text-[var(--text-3)]">{t('common.loading')}</p>
+          ) : snapshots.length === 0 ? (
+            <p className="text-sm text-[var(--text-3)]">{t('backups.none')}</p>
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {snapshots.map((snap) => {
+                const isPreRestore = snap.kind === 'pre-restore';
+                const confirmingRestore = confirmRestoreId === snap.id;
+                const confirmingDelete = confirmDeleteId === snap.id;
+                const isRestoring = restoringId === snap.id;
+                return (
+                  <div key={snap.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-semibold text-sm text-[var(--text)]">{snap.label}</span>
+                        <StatusText tone={isPreRestore ? 'watch' : 'info'}>
+                          {t(isPreRestore ? 'backups.kind.preRestore' : 'backups.kind.manual')}
+                        </StatusText>
+                      </div>
+                      <div className="text-xs text-[var(--text-3)] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        <span className="mono">{formatDateTime(locale, new Date(snap.createdAt).toISOString())}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {t('backups.counts', {
+                            reports: snap.counts.reports,
+                            passports: snap.counts.passports,
+                            users: snap.counts.users,
+                            orders: snap.counts.orders,
+                          })}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="mono">{formatBytes(snap.dbSizeBytes || snap.sizeBytes)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <a
+                        href={adminApi.downloadBackupUrl(snap.id, 'zip')}
+                        className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs mono"
+                        download
+                      >
+                        <Icon name="download" size={13} />
+                        {t('backups.zipShort')}
+                      </a>
+                      <a
+                        href={adminApi.downloadBackupUrl(snap.id, 'db')}
+                        className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs mono"
+                        download
+                      >
+                        <Icon name="download" size={13} />
+                        {t('backups.dbShort')}
+                      </a>
+
+                      {confirmingRestore ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-base btn-primary !min-h-[34px] !px-2.5 text-xs"
+                            disabled={isRestoring}
+                            onClick={() => void restoreById(snap.id)}
+                          >
+                            {isRestoring ? t('backups.restoring') : t('backups.restoreConfirm')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
+                            onClick={() => setConfirmRestoreId(null)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
+                          disabled={restoringId !== null}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setConfirmRestoreId(snap.id);
+                          }}
+                        >
+                          <Icon name="refresh" size={13} />
+                          <span>{isRestoring ? t('backups.restoring') : t('backups.restore')}</span>
+                        </button>
+                      )}
+
+                      {confirmingDelete ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-base btn-danger !min-h-[34px] !px-2.5 text-xs"
+                            onClick={() => void removeSnapshot(snap.id)}
+                          >
+                            {t('backups.deleteConfirm')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-base btn-secondary !min-h-[34px] !px-2.5 text-xs"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
+                          title={t('backups.delete')}
+                          aria-label={t('backups.delete')}
+                          onClick={() => {
+                            setConfirmRestoreId(null);
+                            setConfirmDeleteId(snap.id);
+                          }}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }
 

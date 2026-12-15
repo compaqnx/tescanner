@@ -1,24 +1,28 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { Locale } from '../shared/report';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { getBranding } from '../client/api';
-import { usePreferences, type ThemePreference } from '../client/app/preferences';
+import { usePreferences } from '../client/app/preferences';
+import { PreferencesDropdown } from '../client/components/Header';
 import { Banner, BrandMark, Icon, type IconName } from '../client/components/ui';
 import { adminApi, ApiError, SESSION_LOST } from './api';
 import { useAdminT, type AdminKey } from './i18n';
 import { CodesPage } from './pages/CodesPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { FeedbackPage } from './pages/FeedbackPage';
 import { LogsPage } from './pages/LogsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ShopAdminPage } from './pages/ShopPage';
 import { UsersPage } from './pages/UsersPage';
 
-type Page = 'dashboard' | 'codes' | 'users' | 'reports' | 'logs' | 'settings';
+type Page = 'dashboard' | 'shop' | 'codes' | 'users' | 'reports' | 'feedback' | 'logs' | 'settings';
 
 const PAGES: Array<{ id: Page; key: AdminKey; icon: IconName }> = [
   { id: 'dashboard', key: 'nav.dashboard', icon: 'chart' },
+  { id: 'shop', key: 'nav.shop', icon: 'bag' },
   { id: 'codes', key: 'nav.codes', icon: 'key' },
   { id: 'users', key: 'nav.users', icon: 'car' },
   { id: 'reports', key: 'nav.reports', icon: 'battery' },
+  { id: 'feedback', key: 'nav.feedback', icon: 'flag' },
   { id: 'logs', key: 'nav.logs', icon: 'list' },
   { id: 'settings', key: 'nav.settings', icon: 'gear' },
 ];
@@ -108,22 +112,16 @@ export function AdminApp() {
                 </a>
               );
             })}
-            <div className="hidden lg:block my-1 h-px bg-[var(--border)]" />
-            <a
-              href="/"
-              className="flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-sm font-medium text-[var(--text-2)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] whitespace-nowrap shrink-0"
-            >
-              <Icon name="external" size={16} />
-              <span>{t('nav.openApp')}</span>
-            </a>
           </nav>
         </aside>
 
         <main className="flex-1 min-w-0 w-full">
           {page === 'dashboard' && <DashboardPage />}
+          {page === 'shop' && <ShopAdminPage />}
           {page === 'codes' && <CodesPage />}
           {page === 'users' && <UsersPage />}
           {page === 'reports' && <ReportsPage />}
+          {page === 'feedback' && <FeedbackPage />}
           {page === 'logs' && <LogsPage />}
           {page === 'settings' && <SettingsPage />}
         </main>
@@ -132,17 +130,27 @@ export function AdminApp() {
   );
 }
 
-const THEMES: Array<{ id: ThemePreference; icon: IconName }> = [
-  { id: 'light', icon: 'sun' },
-  { id: 'dark', icon: 'moon' },
-  { id: 'system', icon: 'monitor' },
-];
-const LOCALES: Locale[] = ['en', 'ro'];
-
 function AdminHeader({ onLogout }: { onLogout?: () => void }) {
   const t = useAdminT();
-  const { theme, setTheme, locale, setLocale, branding, t: appT } = usePreferences();
+  const { branding, t: appT } = usePreferences();
   const siteTitle = branding.siteName || appT('app.name');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   return (
     <header className="sticky top-0 z-30">
@@ -158,69 +166,77 @@ function AdminHeader({ onLogout }: { onLogout?: () => void }) {
             className="hidden lg:block absolute -bottom-[3.5px] -right-[3.5px] h-1.5 w-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)]"
           />
 
-          <div className="flex items-center gap-6 min-w-0">
-            <a href="#/dashboard" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <div className="flex items-center gap-6 min-w-0 flex-1">
+            <a href="#/dashboard" className="flex items-center gap-2.5 whitespace-nowrap shrink-0 min-w-0 max-w-[220px]">
               <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
-              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)]">
+              <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)] truncate">
                 {siteTitle}
               </span>
             </a>
 
-            <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
+            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium shrink-0">
               <a href="/" className="text-[var(--text-2)] hover:text-[var(--text)] whitespace-nowrap shrink-0 transition-colors">
                 {appT('nav.scanner')}
+              </a>
+              <a href="/shop" className="text-[var(--text-2)] hover:text-[var(--text)] whitespace-nowrap shrink-0 transition-colors">
+                {appT('nav.shop')}
               </a>
               <span className="text-[var(--text)] font-semibold whitespace-nowrap shrink-0">{t('title')}</span>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={appT('common.language')}>
-              {LOCALES.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={locale === id}
-                  onClick={() => setLocale(id)}
-                  className={`px-2 py-1 text-xs font-semibold rounded-[4px] transition-colors ${
-                    locale === id ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs' : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {id.toUpperCase()}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 shrink-0" ref={menuRef}>
+            {/* Consistent Language + Theme dropdown across all pages */}
+            <PreferencesDropdown />
 
-            <div className="inline-flex items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={appT('common.theme')}>
-              {THEMES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={theme === item.id}
-                  onClick={() => setTheme(item.id)}
-                  title={appT(`common.theme.${item.id}`)}
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-[4px] transition-colors ${
-                    theme === item.id ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs' : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon name={item.icon} size={14} />
-                  <span className="sr-only">{appT(`common.theme.${item.id}`)}</span>
-                </button>
-              ))}
-            </div>
-
-            {onLogout && (
+            {/* Consistent Account + Sign-out dropdown */}
+            <div className="relative">
               <button
                 type="button"
-                className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs"
-                onClick={onLogout}
-                title={t('logout')}
-                aria-label={t('logout')}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] whitespace-nowrap shrink-0 transition-colors"
               >
-                <Icon name="logout" size={14} />
-                <span className="hidden sm:inline">{t('logout')}</span>
+                <Icon name="user" size={14} className="text-[var(--text-2)]" />
+                <span className="hidden sm:inline">{t('title')}</span>
+                <Icon name="chevronDown" size={13} className={`text-[var(--text-2)] transition-transform duration-150 ${menuOpen ? 'rotate-180' : ''}`} />
               </button>
-            )}
+
+              {menuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-52 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow)] z-40">
+                  <a
+                    href="/"
+                    className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] text-left transition-colors"
+                  >
+                    <Icon name="external" size={14} className="text-[var(--text-2)]" />
+                    <span>{t('nav.openApp')}</span>
+                  </a>
+                  <a
+                    href="/shop"
+                    className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] text-left transition-colors"
+                  >
+                    <Icon name="package" size={14} className="text-[var(--text-2)]" />
+                    <span>{appT('nav.shop')}</span>
+                  </a>
+                  {onLogout && (
+                    <>
+                      <div className="my-1 h-px bg-[var(--border)]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onLogout();
+                        }}
+                        className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-xs font-semibold text-[var(--bad)] hover:bg-[var(--bad-soft)] text-left transition-colors"
+                      >
+                        <Icon name="logout" size={14} />
+                        <span>{t('logout')}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
