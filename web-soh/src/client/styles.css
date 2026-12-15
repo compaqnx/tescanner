@@ -234,6 +234,108 @@
   }
 }
 
+/* Scan in progress: draws the eye to the "keep this page in focus" note
+   without being loud. A soft entrance, a slow breathing glow, a faint sheen
+   that sweeps across now and then, and a gently pulsing eye icon. */
+@keyframes focus-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes focus-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--info) 0%, transparent),
+      0 1px 2px color-mix(in srgb, var(--info) 8%, transparent);
+    border-color: color-mix(in srgb, var(--info) 28%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--info) 12%, transparent),
+      0 8px 24px -10px color-mix(in srgb, var(--info) 45%, transparent);
+    border-color: color-mix(in srgb, var(--info) 55%, transparent);
+  }
+}
+
+@keyframes focus-sheen {
+  0%,
+  62% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(320%) skewX(-18deg);
+  }
+}
+
+@keyframes focus-eye {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+}
+
+.focus-enter {
+  animation: focus-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.focus-attention {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  animation:
+    focus-enter 520ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    focus-breathe 3.2s ease-in-out 520ms infinite;
+}
+
+.focus-attention::before {
+  content: '';
+  position: absolute;
+  inset: -20% auto -20% 0;
+  width: 38%;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--info) 14%, transparent) 45%,
+    color-mix(in srgb, #ffffff 22%, transparent) 50%,
+    color-mix(in srgb, var(--info) 14%, transparent) 55%,
+    transparent
+  );
+  animation: focus-sheen 5.5s cubic-bezier(0.45, 0, 0.25, 1) 900ms infinite;
+}
+
+.focus-attention > span:first-child {
+  animation: focus-eye 3.2s ease-in-out 520ms infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-enter,
+  .focus-attention,
+  .focus-attention > span:first-child {
+    animation: none;
+  }
+  .focus-attention {
+    border-color: color-mix(in srgb, var(--info) 55%, transparent);
+  }
+  .focus-attention::before {
+    display: none;
+  }
+}
+
 /* OpenStreetMap Leaflet integration */
 .soh-osm-map .leaflet-container {
   background-color: var(--surface-2);

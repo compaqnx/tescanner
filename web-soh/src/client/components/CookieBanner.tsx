@@ -22,6 +22,7 @@ export function CookieBanner() {
 
   return (
     <aside
+      data-bottom-overlay
       aria-label={t('cookie.title')}
       className="fixed bottom-0 left-0 right-0 z-40 p-4 sm:p-5 bg-[var(--surface)] border-t border-[var(--border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-300 animate-slide-up"
     >

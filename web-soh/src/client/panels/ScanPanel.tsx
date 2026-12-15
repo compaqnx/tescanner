@@ -45,12 +45,12 @@ export function ScanPanel({ state, focusLost, onStop, onRetry, onBack }: Props) 
   return (
     <div className="space-y-6">
       {focusLost ? (
-        <Banner kind="warn" icon="alert">
+        <Banner kind="warn" icon="alert" className="focus-enter">
           {t('focus.lost')}
         </Banner>
       ) : (
         state.phase === 'running' && (
-          <Banner kind="info" icon="eye" title={t('focus.title')}>
+          <Banner kind="info" icon="eye" title={t('focus.title')} className="focus-attention">
             {t('focus.body')}
           </Banner>
         )

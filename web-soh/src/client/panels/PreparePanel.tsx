@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import { usePreferences } from '../app/preferences';
@@ -38,6 +39,15 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
   const { t, locale } = usePreferences();
   const info = profile === 'auto' ? undefined : getProfileInfo(profile);
   const usable = compat.secure && (compat.bluetooth || compat.serial);
+  const detailsRef = useRef<HTMLDivElement | null>(null);
+  const continueRef = useRef<HTMLDivElement | null>(null);
+
+  // After a vehicle is picked, bring its details and the Continue button into view.
+  const choose = (next: ProfileId | 'auto') => {
+    onProfile(next);
+    onCapacity(null);
+    requestAnimationFrame(() => requestAnimationFrame(() => revealSelection(detailsRef.current, continueRef.current)));
+  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -97,10 +107,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                 id="profile"
                 className="input-control"
                 value={profile}
-                onChange={(event) => {
-                  onProfile(event.target.value as ProfileId | 'auto');
-                  onCapacity(null);
-                }}
+                onChange={(event) => choose(event.target.value as ProfileId | 'auto')}
               >
                 <option value="auto">{t('prepare.vehicle.auto')}</option>
                 {PROFILES.map((p) => (
@@ -115,10 +122,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  onProfile('auto');
-                  onCapacity(null);
-                }}
+                onClick={() => choose('auto')}
                 className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
                   profile === 'auto'
                     ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
@@ -139,10 +143,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                     key={p.id}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => {
-                      onProfile(p.id);
-                      onCapacity(null);
-                    }}
+                    onClick={() => choose(p.id)}
                     className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
                       selected
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
@@ -165,7 +166,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
             </div>
 
             {info && (
-              <div className="surface-inset p-4 space-y-3">
+              <div ref={detailsRef} className="surface-inset p-4 space-y-3 scroll-mt-24">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <VehicleBrandLogo id={info.id} size="sm" />
@@ -221,7 +222,7 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
           </div>
         </Card>
 
-        <div className="flex justify-end">
+        <div ref={continueRef} className="flex justify-end">
           <button type="button" className="btn-base btn-primary !min-h-[46px] !px-6 text-base w-full sm:w-auto" onClick={onContinue}>
             {t('common.continue')}
             <Icon name="play" size={16} />
@@ -230,4 +231,31 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
       </div>
     </div>
   );
+}
+
+/** Header height plus breathing room, so scrolled content is not hidden under the sticky header. */
+const TOP_OFFSET = 88;
+const BOTTOM_GAP = 24;
+
+/**
+ * Scrolls so the vehicle details (when shown) and the Continue button are both
+ * visible above any fixed bottom bar: aligns Continue to the bottom of the screen when everything fits,
+ * otherwise puts the top of the details under the header. Does nothing when
+ * both are already on screen.
+ */
+function revealSelection(details: HTMLElement | null, cta: HTMLElement | null): void {
+  if (!cta) return;
+  // Fixed bars at the bottom (the cookie notice) cover part of the screen.
+  const covered = Math.max(
+    0,
+    ...[...document.querySelectorAll<HTMLElement>('[data-bottom-overlay]')].map((el) => window.innerHeight - el.getBoundingClientRect().top),
+  );
+  const viewport = window.innerHeight - covered;
+  const ctaRect = cta.getBoundingClientRect();
+  const top = details ? details.getBoundingClientRect().top : ctaRect.top;
+  if (top >= TOP_OFFSET && ctaRect.bottom <= viewport - BOTTOM_GAP) return;
+  const fits = ctaRect.bottom - top <= viewport - TOP_OFFSET - BOTTOM_GAP;
+  const delta = fits ? ctaRect.bottom - (viewport - BOTTOM_GAP) : top - TOP_OFFSET;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  window.scrollBy({ top: delta, behavior: reduce ? 'auto' : 'smooth' });
 }
