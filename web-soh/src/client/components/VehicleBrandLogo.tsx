@@ -1,8 +1,16 @@
 import type { ProfileId } from '../../shared/profiles';
+import bydLogo from '../../assets/brands/byd.png';
+import daciaLogo from '../../assets/brands/dacia.png';
+import fiatLogo from '../../assets/brands/fiat.png';
+import fordLogo from '../../assets/brands/ford.png';
 import hyundaiLogo from '../../assets/brands/hyundai.png';
 import kiaLogo from '../../assets/brands/kia.png';
 import mercedesLogo from '../../assets/brands/mercedes-benz.png';
+import mgLogo from '../../assets/brands/mg.png';
 import nissanLogo from '../../assets/brands/nissan.png';
+import opelLogo from '../../assets/brands/opel.png';
+import peugeotLogo from '../../assets/brands/peugeot.png';
+import renaultLogo from '../../assets/brands/renault.png';
 import smartLogo from '../../assets/brands/smart.png';
 import teslaLogo from '../../assets/brands/tesla.png';
 import vwLogo from '../../assets/brands/volkswagen.png';
@@ -26,6 +34,18 @@ const BRAND_LOGOS: Partial<Record<VehicleLogoId, Array<{ src: string; alt: strin
   'vw-ev': [{ src: vwLogo, alt: 'Volkswagen' }],
   smart: [{ src: smartLogo, alt: 'smart' }],
   'mercedes-eq': [{ src: mercedesLogo, alt: 'Mercedes-Benz' }],
+  'renault-ev': [
+    { src: renaultLogo, alt: 'Renault' },
+    { src: daciaLogo, alt: 'Dacia' },
+  ],
+  'stellantis-ecmp': [
+    { src: peugeotLogo, alt: 'Peugeot' },
+    { src: opelLogo, alt: 'Opel' },
+  ],
+  'mg-ev': [{ src: mgLogo, alt: 'MG' }],
+  'ford-ev': [{ src: fordLogo, alt: 'Ford' }],
+  'fiat-500e': [{ src: fiatLogo, alt: 'FIAT' }],
+  byd: [{ src: bydLogo, alt: 'BYD' }],
 };
 
 export function VehicleBrandLogo({
@@ -45,7 +65,7 @@ export function VehicleBrandLogo({
     const ring = active
       ? 'border-[var(--accent)] ring-2 ring-[color-mix(in_srgb,var(--accent)_30%,transparent)]'
       : 'border-[var(--border)]';
-    // Two marks (Hyundai / Kia) share a wider tile; one mark gets a square tile.
+    // Two marks (Hyundai / Kia, Renault / Dacia, Peugeot / Opel) share a wider tile; one mark gets a square tile.
     const width = logos.length > 1 ? (size === 'sm' ? 'w-12' : 'w-14') : size === 'sm' ? 'w-7' : 'w-9';
     const imgClass = logos.length > 1 ? 'max-h-[42%] max-w-[44%]' : 'max-h-[64%] max-w-[72%]';
     return (

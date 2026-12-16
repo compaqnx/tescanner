@@ -291,10 +291,168 @@ export function simulatedSmartEq(): SimCar {
   };
 }
 
+
+// ------------------------------------------- cars built from OBDb signal sets
+
+const didOf = (request: Uint8Array) => (request[1] << 8) | request[2];
+const uds = (id: number, length: number) => new PayloadBuilder(3 + length, [0x62, id >> 8, id & 0xff]);
+
+/** Answers UDS 22 requests from a table of payload builders, else NRC 0x31. */
+function udsResponder(table: Record<number, () => Uint8Array>): (request: Uint8Array) => Uint8Array {
+  return (request) => {
+    if (request[0] !== 0x22) return negative(request[0], 0x11);
+    const build = table[didOf(request)];
+    return build ? build() : negative(0x22, 0x31);
+  };
+}
+
+/** A Dacia Spring with 94.12 % SOH (battery controller's own value) and 72 cells. */
+export function simulatedSpring(): SimCar {
+  const rand = wobble(41);
+  const cells = Array.from({ length: 72 }, (_, i) => 3.752 + rand() * 0.006 - (i === 20 ? 0.014 : 0));
+  const table: Record<number, () => Uint8Array> = {
+    0x9003: () => uds(0x9003, 2).u16(3, 9412).build(),
+    0x9002: () => uds(0x9002, 2).u16(3, 6350).build(),
+    0x9005: () => uds(0x9005, 2).u16(3, 2704).build(),
+    0x9007: () => uds(0x9007, 2).u16(3, Math.max(...cells) * 1024).build(),
+    0x9009: () => uds(0x9009, 2).u16(3, Math.min(...cells) * 1024).build(),
+    0x9013: () => uds(0x9013, 2).u16(3, (17 + 40) * 16).build(),
+    0x9014: () => uds(0x9014, 2).u16(3, (19.5 + 40) * 16).build(),
+    0x91c8: () => uds(0x91c8, 3).u24(3, 16_200).build(),
+    0x9243: () => uds(0x9243, 4).u32(3, 12_345_678).build(),
+    0x9245: () => uds(0x9245, 4).u32(3, 11_002_500).build(),
+  };
+  cells.forEach((v, i) => {
+    const id = 0x9021 + i + Math.floor(i / 31);
+    table[id] = () => uds(id, 2).u16(3, v * 1024).build();
+  });
+  return {
+    id: 'spring',
+    label: 'Dacia Spring',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'UU1DBG004NU123456', pids: { 0x42: [0x32, 0xc8] } }) },
+      { tx: 0x18dadbf1, rx: 0x18daf1db, respond: udsResponder(table) },
+      { tx: 0x18dadaf1, rx: 0x18daf1da, respond: udsResponder({ 0x2002: () => uds(0x2002, 2).u16(3, 65 * 50).build() }) },
+    ],
+  };
+}
+
+/** A Peugeot e-208 (e-CMP) with 94.5 % SOH. */
+export function simulatedEcmp(): SimCar {
+  const table: Record<number, () => Uint8Array> = {
+    0xd860: () => uds(0xd860, 4).u8(3, 0x01).u16(4, 94.5 * 16).build(),
+    0xd810: () => uds(0xd810, 2).u16(3, 71.2 * 512).build(),
+    0xd410: () => uds(0xd410, 2).u16(3, 72 * 512).build(),
+    0xd815: () => uds(0xd815, 2).u16(3, 352.3 * 16).build(),
+    0xd86f: () => uds(0xd86f, 2).u16(3, 3712).build(),
+    0xd870: () => uds(0xd870, 2).u16(3, 3741).build(),
+    0xd865: () => uds(0xd865, 2).u16(3, 33.1 * 64).build(),
+  };
+  return {
+    id: 'ecmp',
+    label: 'Peugeot e-208 (e-CMP)',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'VR3UHZKXZMT123456', pids: { 0x42: [0x33, 0x0e] } }) },
+      { tx: 0x6b4, rx: 0x694, respond: udsResponder(table) },
+    ],
+  };
+}
+
+/** An MG4 with 96.3 % SOH. */
+export function simulatedMg4(): SimCar {
+  const table: Record<number, () => Uint8Array> = {
+    0xb061: () => uds(0xb061, 2).u16(3, 9630).build(),
+    0xb046: () => uds(0xb046, 2).u16(3, 584).build(),
+    0xb042: () => uds(0xb042, 2).u16(3, 391.5 * 4).build(),
+    0xb056: () => uds(0xb056, 1).u8(3, (21 + 40) * 2).build(),
+    0xb05c: () => uds(0xb05c, 1).u8(3, (19.5 + 40) * 2).build(),
+    0xb058: () => uds(0xb058, 2).u16(3, 3912).build(),
+    0xb059: () => uds(0xb059, 2).u16(3, 3897).build(),
+  };
+  return {
+    id: 'mg4',
+    label: 'MG4 Electric',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'LSJW74C96PZ123456', pids: { 0x42: [0x33, 0x90] } }) },
+      { tx: 0x7e5, rx: 0x7ed, respond: udsResponder(table) },
+    ],
+  };
+}
+
+/** A Ford Mustang Mach-E with 97 % SOH. */
+export function simulatedMachE(): SimCar {
+  const table: Record<number, () => Uint8Array> = {
+    0x490c: () => uds(0x490c, 1).u8(3, 97 * 2).build(),
+    0x4801: () => uds(0x4801, 2).u16(3, 64.2 * 500).build(),
+    0x4845: () => uds(0x4845, 1).u8(3, 66 * 2).build(),
+    0x480d: () => uds(0x480d, 2).u16(3, 36_842).build(),
+    0x4848: () => uds(0x4848, 2).u16(3, 55.6 * 500).build(),
+    0x485c: () => uds(0x485c, 2).u16(3, 2334).build(),
+    0x4808: () => uds(0x4808, 4).u8(3, 24 + 50).u8(4, 21 + 50).u8(5, 3 + 50).u8(6, 22 + 50).build(),
+  };
+  return {
+    id: 'mache',
+    label: 'Ford Mustang Mach-E',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: '3FMTK3SU1MMA12345', pids: { 0x42: [0x33, 0x54] } }) },
+      { tx: 0x7e4, rx: 0x7ec, respond: udsResponder(table) },
+    ],
+  };
+}
+
+/** A FIAT 500e (2021, 42 kWh) at 95 % SOH; capacity 114 of 120 Ah agrees. */
+export function simulatedFiat500e(sohPct = 95): SimCar {
+  const table: Record<number, () => Uint8Array> = {
+    0xa029: () => uds(0xa029, 7).u16(3, sohPct * 655.35).u16(6, 1200).u16(8, 1140).build(),
+    0xa009: () => uds(0xa009, 12).u8(3, 12).u8(4, 77).u16(5, 3805).u16(7, 3790).u16(11, 24 + 32768).u16(13, 21 + 32768).build(),
+    0xa010: () => uds(0xa010, 5).u8(6, 179).build(),
+    0xa011: () => uds(0xa011, 2).u16(3, 3556).build(),
+  };
+  return {
+    id: 'fiat500e',
+    label: 'FIAT 500e (2020+)',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'ZFAEFAC39MX123456', pids: { 0x42: [0x32, 0xfa] } }) },
+      { tx: 0x18da44f1, rx: 0x18daf144, respond: udsResponder(table) },
+    ],
+  };
+}
+
+/** A BYD Atto 3: live values and counters (little-endian), no SOH. */
+export function simulatedByd(): SimCar {
+  const le = (id: number, bytes: number[]) => Uint8Array.from([0x62, id >> 8, id & 0xff, ...bytes]);
+  const table: Record<number, () => Uint8Array> = {
+    0x0005: () => le(0x0005, [81]),
+    0x0008: () => le(0x0008, [398 & 0xff, 398 >> 8]),
+    0x002a: () => le(0x002a, [40]),
+    0x002b: () => le(0x002b, [3301 & 0xff, 3301 >> 8]),
+    0x002c: () => le(0x002c, [5]),
+    0x002d: () => le(0x002d, [3312 & 0xff, 3312 >> 8]),
+    0x002f: () => le(0x002f, [18 + 40]),
+    0x0031: () => le(0x0031, [22 + 40]),
+    0x000f: () => le(0x000f, [25_000 & 0xff, (25_000 >> 8) & 0xff, 25_000 >> 16]),
+    0x0010: () => le(0x0010, [23_100 & 0xff, (23_100 >> 8) & 0xff, 23_100 >> 16]),
+    0x0011: () => le(0x0011, [9100 & 0xff, 9100 >> 8]),
+    0x0012: () => le(0x0012, [8400 & 0xff, 8400 >> 8]),
+  };
+  return {
+    id: 'byd',
+    label: 'BYD Atto 3',
+    ecus: [
+      { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'LGXCE4CB6P0123456', pids: { 0x42: [0x33, 0x40] } }) },
+      { tx: 0x7e7, rx: 0x7ef, respond: udsResponder(table) },
+    ],
+  };
+}
+
 export const SIMULATED_CARS = {
   kona: { label: 'Hyundai Kona Electric 64 kWh', profile: 'hyundai-kia' as ProfileId, create: simulatedKona },
   leaf: { label: 'Nissan Leaf 40 kWh (ZE1)', profile: 'nissan-leaf' as ProfileId, create: simulatedLeaf },
   meb: { label: 'Volkswagen ID.3 Pro S (MEB, 77 kWh)', profile: 'vw-ev' as ProfileId, create: simulatedMeb },
   smartEq: { label: 'smart EQ fortwo (453)', profile: 'smart' as ProfileId, create: simulatedSmartEq },
+  spring: { label: 'Dacia Spring', profile: 'renault-ev' as ProfileId, create: simulatedSpring },
+  ecmp: { label: 'Peugeot e-208', profile: 'stellantis-ecmp' as ProfileId, create: simulatedEcmp },
+  mg4: { label: 'MG4 Electric', profile: 'mg-ev' as ProfileId, create: simulatedMg4 },
+  mache: { label: 'Ford Mustang Mach-E', profile: 'ford-ev' as ProfileId, create: simulatedMachE },
 } as const;
 export type SimulatedCarId = keyof typeof SIMULATED_CARS;

@@ -1,8 +1,14 @@
 import type { ProfileId } from '../../shared/profiles';
+import { bydDriver } from './byd';
+import { fiatDriver } from './fiat';
+import { fordDriver } from './ford';
 import { hyundaiKiaDriver } from './hyundaiKia';
 import { mercedesEqDriver, smartDriver } from './mercedes';
+import { mgDriver } from './mg';
 import { nissanLeafDriver } from './nissanLeaf';
 import { genericDriver } from './obd2';
+import { renaultDriver } from './renault';
+import { stellantisDriver } from './stellantis';
 import { tesla3yDriver, teslaSxDriver } from './tesla';
 import type { VehicleDriver } from './types';
 import { vwDriver } from './vw';
@@ -20,4 +26,10 @@ export const DRIVERS: Record<ProfileId, VehicleDriver> = {
   'vw-ev': vwDriver,
   smart: smartDriver,
   'mercedes-eq': mercedesEqDriver,
+  'renault-ev': renaultDriver,
+  'stellantis-ecmp': stellantisDriver,
+  'mg-ev': mgDriver,
+  'ford-ev': fordDriver,
+  'fiat-500e': fiatDriver,
+  byd: bydDriver,
 };

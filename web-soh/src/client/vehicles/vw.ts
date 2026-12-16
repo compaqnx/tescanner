@@ -149,13 +149,28 @@ export function eUpSoh(capacityAh: number | undefined, cellCount: number | undef
  * The same cell count covers several packs (96 cells: 52, 77 or 79 kWh;
  * 108 cells: 58 or 59 kWh), so a reference is only inferred for packs built
  * before the 2024 refresh, and a 96-cell pack only when it still holds more
- * than a 52 kWh pack ever could. Anything else is left to the operator, who
- * picks the size on the results screen.
+ * than a 52 kWh pack ever could. Skoda (WMI TMB) never fitted the 79 kWh pack
+ * to the Enyaq 80 / 85 or Elroq 85, so a large 96-cell Skoda pack is 77 kWh in
+ * every year, and a 108-cell one is 58 kWh up to 2023 and 59 kWh after (the
+ * Enyaq RS of 2024+ is the exception the operator corrects, see the note).
+ * Anything else is left to the operator, who picks the size on the results
+ * screen.
  */
-export function mebReferenceKwh(cellCount: number, maxEnergyKwh: number | undefined, modelYear: number | undefined): number | undefined {
+export function mebReferenceKwh(
+  cellCount: number,
+  maxEnergyKwh: number | undefined,
+  modelYear: number | undefined,
+  wmi?: string,
+): number | undefined {
+  const large96 = cellCount === 96 && maxEnergyKwh !== undefined && maxEnergyKwh > 60;
+  if (wmi === 'TMB' && modelYear !== undefined) {
+    if (large96) return 77;
+    if (cellCount === 108) return modelYear > 2023 ? 59 : 58;
+    return undefined;
+  }
   if (modelYear === undefined || modelYear > 2023) return undefined;
   if (cellCount === 108) return 58;
-  if (cellCount === 96 && maxEnergyKwh !== undefined && maxEnergyKwh > 60) return 77;
+  if (large96) return 77;
   return undefined;
 }
 
@@ -309,11 +324,19 @@ async function scanMeb(ctx: ScanContext, voltage: number, soc: number | undefine
     report.vehicle.nominalCapacitySource = 'user';
   } else {
     const year = report.vehicle.vin ? vinModelYear(report.vehicle.vin) : undefined;
-    const reference = mebReferenceKwh(count, maxEnergy, year);
+    const wmi = report.vehicle.vin?.slice(0, 3);
+    const reference = mebReferenceKwh(count, maxEnergy, year, wmi);
     if (reference) {
       report.vehicle.nominalCapacityKwh = reference;
       report.vehicle.nominalCapacitySource = 'profile';
-    } else if (maxEnergy !== undefined) {
+      if (wmi === 'TMB' && reference === 77 && year !== undefined && year > 2023) {
+        ctx.note('Original battery size taken as 77 kWh usable (Enyaq / Elroq 85). For an Enyaq RS built from 2024 (79 kWh), pick 79 kWh on the results screen.');
+      }
+    } else if (maxEnergy === undefined) {
+      ctx.note(
+        'The gateway (0x710) did not report the battery\'s maximum energy, so SOH cannot be calculated. Scan with the car in READY; if it still fails, the adapter may not reach the gateway.',
+      );
+    } else {
       ctx.note(
         'Pick the original battery size (usable kWh, e.g. 58 or 77) on the results screen: this pack layout is used for more than one size, so the state of health is not guessed.',
       );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assess } from '../src/shared/health';
+import { getProfileInfo } from '../src/shared/profiles';
 import { ScanReportSchema } from '../src/shared/report';
 import { SIMULATED_CARS, simulatedKona, simulatedLeaf } from '../src/client/obd/simulator/cars';
 import { SimulatedElm327 } from '../src/client/obd/simulator/simulatedElm';
@@ -98,9 +99,11 @@ describe('full scan against the simulator', () => {
       const state = session.getState();
       expect(state.phase, `${car.label} failed: ${state.error ?? ''}`).toBe('done');
       expect(report.meta.profileId).toBe(car.profile);
-      expect(report.cellVoltages.length).toBeGreaterThanOrEqual(96);
+      // Each demo car shows what its profile covers.
+      const coverage = getProfileInfo(car.profile)?.coverage ?? [];
+      if (coverage.includes('cells')) expect(report.cellVoltages.length, car.label).toBeGreaterThanOrEqual(72);
       const health = assess(report);
-      expect(health.sohPct).not.toBeNull();
+      if (coverage.includes('soh')) expect(health.sohPct, car.label).not.toBeNull();
       expect(ScanReportSchema.safeParse(report).success).toBe(true);
     }
   });

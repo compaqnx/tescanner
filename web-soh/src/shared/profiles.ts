@@ -4,7 +4,7 @@
  * src/client/vehicles/<id>.ts and is registered under the same id.
  */
 
-export type ProfileId = 'generic' | 'hyundai-kia' | 'nissan-leaf' | 'tesla-3y' | 'tesla-sx' | 'vw-ev' | 'smart' | 'mercedes-eq';
+export type ProfileId = 'generic' | 'hyundai-kia' | 'nissan-leaf' | 'tesla-3y' | 'tesla-sx' | 'vw-ev' | 'smart' | 'mercedes-eq' | 'renault-ev' | 'stellantis-ecmp' | 'mg-ev' | 'ford-ev' | 'fiat-500e' | 'byd';
 export type SupportStatus = 'verified' | 'community' | 'experimental';
 export type CoverageKey =
   | 'soh'
@@ -116,6 +116,78 @@ export const PROFILES: ProfileInfo[] = [
     coverage: ['temps', 'dtc'],
     vinPrefixes: ['W1N243'],
     note: 'Mercedes gives battery health and cell data only to its dealer tool: this profile shows state of charge, voltage and temperature. EQC, EQE and EQS are not readable with a generic adapter.',
+  },
+  {
+    id: 'renault-ev',
+    make: 'Renault / Dacia',
+    name: 'ZOE (2019+, ZE50), Dacia Spring',
+    years: '2019+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [26.8, 52],
+    coverage: ['soh', 'cells', 'temps', 'energy', 'dtc'],
+    vinPrefixes: ['VF1', 'UU1'],
+    note: 'The battery controller reports the state of health itself. Identifiers verified by OBDb on a 2021 ZOE; the Spring uses the same ones but is not yet verified. ZOE ZE20 / ZE40 (before 2019) is not supported.',
+  },
+  {
+    id: 'stellantis-ecmp',
+    make: 'Peugeot / Opel / Citroën / DS',
+    name: 'e-208, e-2008, Corsa-e, Mokka-e, ë-C4, DS 3 E-Tense',
+    years: '2020+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [50, 54],
+    coverage: ['soh', 'energy', 'dtc'],
+    vinPrefixes: ['VR3', 'VF3', 'VXK', 'W0V', 'VR7', 'VF7', 'VR1'],
+    note: 'The battery controller reports the state of health itself (verified by OBDb on the 2020 / 2022 e-208 and 2020 Corsa-e). Cell-by-cell voltages are not available, only the lowest and highest cell.',
+  },
+  {
+    id: 'mg-ev',
+    make: 'MG',
+    name: 'MG4, ZS EV, MG5',
+    years: '2019+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [44.5, 51, 61.1, 64, 72.6, 77],
+    coverage: ['soh', 'temps', 'dtc'],
+    vinPrefixes: ['LSJ'],
+    note: 'The battery controller reports the state of health itself (verified by OBDb on the ZS EV and MG5). Only the lowest and highest cell voltages are available.',
+  },
+  {
+    id: 'ford-ev',
+    make: 'Ford',
+    name: 'Mustang Mach-E, F-150 Lightning',
+    years: '2021+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [68, 70, 88, 91, 98, 131],
+    coverage: ['soh', 'temps', 'energy', 'dtc'],
+    vinPrefixes: ['3FMTK', '1FTVW'],
+    note: 'The battery controller (BECM) reports the state of health itself (verified by OBDb on the Mach-E 2021–2024). Cell voltages are not available.',
+  },
+  {
+    id: 'fiat-500e',
+    make: 'FIAT',
+    name: '500e (2020+)',
+    years: '2020+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [23.8, 42],
+    coverage: ['soh', 'temps', 'dtc'],
+    vinPrefixes: [],
+    note: 'Pick this profile by hand. The state of health is used only when it matches the capacity the same controller reports. Not yet verified on a car by OBDb.',
+  },
+  {
+    id: 'byd',
+    make: 'BYD',
+    name: 'Atto 3, Dolphin, Seal, Sealion (live values only)',
+    years: '2022+',
+    status: 'experimental',
+    acquisition: 'request',
+    capacitiesKwh: [44.9, 49.9, 60.5, 82.5],
+    coverage: ['temps', 'energy', 'dtc'],
+    vinPrefixes: ['LGX', 'LC0'],
+    note: 'BYD gives no battery health to OBD adapters: this profile shows charge level, voltage, cell extremes, temperatures and lifetime counters, without an SOH rating.',
   },
   {
     id: 'generic',

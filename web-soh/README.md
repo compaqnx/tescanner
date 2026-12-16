@@ -43,11 +43,23 @@ decoder, Tesla DBC files and battery-health logic (ported, see file headers).
 | Nissan Leaf / e-NV200 (24/30/40/62 kWh) | KWP `21 xx` on LBC 79B/7BB, VCM 797/79A, broadcast 0x1DB/0x5BC | SOH, Hx, Ah capacity, 96 cell pairs, temps, pack V/A, **DC quick-charge and AC charge counts** | Community data (OVMS) |
 | Tesla Model 3 / Y | Passive CAN (harness) | Usable vs. beginning-of-life capacity (SOH), cells, brick min/max, temps, isolation, pack V/A, total / AC / DC charged kWh | Reuses the mobile app's DBC |
 | Tesla Model S / X 2012–2021 | Passive CAN (powertrain harness) | Capacity, 84/96 bricks, 28–32 module temps, pack V/A, total / AC / DC kWh, battery odometer | Verified on a 2018 Model X (mobile app) |
+| Renault ZOE (2019+, ZE50), Dacia Spring | UDS on LBC 18DADBF1/18DAF1DB (29-bit), EVC 18DADAF1 | SOH (BMS), SOC (BMS + display), pack V, cell min/max + 96 cells, temps, available energy, lifetime charged/discharged kWh | Experimental (OBDb; verified there on a 2021 ZOE, Spring not yet) |
+| Stellantis e-CMP — Peugeot e-208/e-2008, Opel Corsa-e/Mokka-e, Citroën ë-C4, DS 3 | UDS on BMS 6B4/694 | SOH (BMS), SOC (raw + calibrated), pack V, cell min/max, energy | Experimental (OBDb; verified there on the 2020/2022 e-208, 2020 Corsa-e) |
+| MG4, MG ZS EV, MG5 | UDS on BMS 7E5/7ED (2021+) or 781/789 (ZS EV 2019–21) | SOH (BMS), SOC, pack V, cell min/max, battery + coolant temp | Experimental (OBDb; verified there on ZS EV 2020–22, MG5 2021–23) |
+| Ford Mustang Mach-E, F-150 Lightning | UDS on BECM 7E4/7EC | SOH (BMS), SOC (BMS + display), pack V, energy, Ah capacity, temps | Experimental (OBDb; verified there on Mach-E 2021–24) |
+| FIAT 500e (2020+) | UDS on BPCM 18DA44F1/18DAF144 (29-bit) | SOH (BMS, used only when it matches the present/nominal Ah in the same reply), Ah capacity, SOC, pack V, cell min/max, temps | Experimental (OBDb, not yet verified there) |
+| BYD Atto 3, Dolphin, Seal, Sealion | UDS on BMS 7E7/7EF (little-endian) | Live values only: SOC, pack V, cell min/max, temps, lifetime Ah/kWh — no SOH is known for generic adapters | Experimental (OBDb, not yet verified there) |
 | Any OBD-II car | Standard SAE J1979 | VIN, odometer, 12 V, PID 5B, confirmed / pending / permanent DTCs | Standard |
 
 Values marked *community data* come from open-source research and are flagged as
 indicative in the app and the PDF. Verify each family on a real car before relying on it
 commercially (see [Verify on real cars](#verify-on-real-cars)).
+
+The Renault/Dacia, Stellantis, MG, Ford, FIAT and BYD profiles are built from the
+[OBDb](https://github.com/OBDb) signal sets (CC BY-SA 4.0); each driver names the signal
+sets it uses. OBDb asks products that ship its data to get in touch before launch.
+BMW (i3/iX3/i4/iX) and Polestar/Volvo need extended or non-standard CAN addressing that
+the adapter layer does not support yet.
 
 AC/DC **session counts** are only exposed by Nissan. Hyundai/Kia expose cumulative charged
 energy instead; Tesla exposes AC vs. DC *energy*, from which the PDF shows the DC share.
