@@ -10,6 +10,7 @@
  * Security rule: NEVER include or reference the obfuscated admin path here.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { ACADEMY_ARTICLES } from '../../shared/academy.js';
 import { DEFAULT_SITE_NAME } from '../../shared/branding.js';
 import { PROFILES } from '../../shared/profiles.js';
 import type { Config } from '../config.js';
@@ -178,6 +179,44 @@ const ROUTES: Record<string, RouteSeoSpec> = {
         <p>Connect a compatible ELM327 Bluetooth LE or USB OBD-II adapter in Chrome or Edge to inspect high-voltage battery State of Health, cell balance, thermal modules, and fault codes.</p>
         <h2>Supported EV Families</h2>
         <ul>${buildProfileSummaryList()}</ul>
+      </main>`,
+  },
+  '/academy': {
+    path: '/academy',
+    title: 'EV High-Voltage (HV) Academy & Troubleshooting — EVxScanner',
+    description:
+      'Comprehensive indexed guides explaining how EV high-voltage battery packs, BMS SOH estimation, cell balancing, cooling loops, isolation safety, and HV fault troubleshooting work.',
+    robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+    ogType: 'website',
+    jsonLd: (origin, siteName) => [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: `EV High-Voltage Academy — ${siteName}`,
+        url: `${origin}/academy`,
+        hasPart: ACADEMY_ARTICLES.map((article) => ({
+          '@type': 'TechArticle',
+          position: Number(article.index),
+          headline: article.title.en,
+          description: article.summary.en,
+          url: `${origin}/academy#${article.id}`,
+        })),
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: siteName, item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: 'EV HV Academy', item: `${origin}/academy` },
+        ],
+      },
+    ],
+    noscriptHtml: (siteName) => `
+      <main style="max-width:860px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6">
+        <h1>${escapeHtml(siteName)} — EV High-Voltage Academy &amp; Troubleshooting</h1>
+        <ul>
+          ${ACADEMY_ARTICLES.map((a) => `<li><strong>${escapeHtml(a.index)}</strong>: ${escapeHtml(a.title.en)} — ${escapeHtml(a.summary.en)}</li>`).join('\n')}
+        </ul>
       </main>`,
   },
   '/faq': {
@@ -384,6 +423,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       'User-agent: *',
       'Allow: /',
       'Allow: /how-it-works',
+      'Allow: /academy',
       'Allow: /faq',
       'Allow: /shop',
       'Allow: /gdpr',
@@ -441,6 +481,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
     const entries: Array<{ path: string; changefreq: string; priority: string }> = [
       { path: '/', changefreq: 'weekly', priority: '1.0' },
       { path: '/how-it-works', changefreq: 'monthly', priority: '0.9' },
+      { path: '/academy', changefreq: 'monthly', priority: '0.9' },
       { path: '/faq', changefreq: 'monthly', priority: '0.8' },
       ...(settings.shopEnabled ? [{ path: '/shop', changefreq: 'weekly', priority: '0.8' }] : []),
       { path: '/gdpr', changefreq: 'yearly', priority: '0.4' },
@@ -494,6 +535,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       '## Key Pages',
       `- [EV Battery Scanner](${origin}/): Connect a Bluetooth LE or USB OBD-II adapter in Chrome/Edge to check SOH, cell voltages, temperatures, and DTCs.`,
       `- [How It Works](${origin}/how-it-works): Supported adapters, diagnostic steps, and metric explanations.`,
+      `- [EV HV Academy](${origin}/academy): Indexed technical guides on how EV HV packs, BMS, cell balancing, and HV fault troubleshooting work.`,
       `- [FAQs & Troubleshooting](${origin}/faq): Fixes for Bluetooth pairing, dropped scans, missing SOH data, and passport sharing.`,
       ...(settings.shopEnabled ? [`- [Hardware Store](${origin}/shop): Verified BLE 5.0 OBD-II adapters, CAN-FD USB-C interfaces, and Tesla diagnostic harnesses.`] : []),
       `- [GDPR & Privacy](${origin}/gdpr): Privacy policy, VIN handling, and IP anonymization details.`,

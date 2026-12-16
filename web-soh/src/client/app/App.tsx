@@ -11,6 +11,7 @@ import { Banner, Card, Icon } from '../components/ui';
 import { SIMULATED_CARS } from '../obd/simulator/cars';
 import { SimulatedElm327 } from '../obd/simulator/simulatedElm';
 import type { Transport } from '../obd/transport/types';
+import { AcademyPage } from '../pages/AcademyPage';
 import { FaqPage } from '../pages/FaqPage';
 import { HowItWorksPage } from '../pages/HowItWorksPage';
 import { LegalPage } from '../pages/LegalPage';
@@ -51,7 +52,7 @@ function usePath(): [string, (path: string) => void] {
 }
 
 export function App() {
-  const { t, locale, branding, setBranding } = usePreferences();
+  const { t, locale, applyAutoLocale, branding, setBranding } = usePreferences();
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [path, go] = usePath();
   const [step, setStep] = useState<Step>('prepare');
@@ -129,6 +130,7 @@ export function App() {
       .then((s) => {
         setSession(s);
         if (s.branding) setBranding(s.branding);
+        if (s.visitorCountry === 'RO') applyAutoLocale('ro');
         if (s.shopConfig) applyShopConfig(s.shopConfig);
       })
       .catch(() =>
@@ -144,7 +146,7 @@ export function App() {
           shopEnabled: true,
         }),
       );
-  }, [setBranding]);
+  }, [setBranding, applyAutoLocale, applyShopConfig]);
 
   useEffect(() => {
     if (!session) return;
@@ -170,6 +172,11 @@ export function App() {
         title: `${t('how.title')} · ${baseName}`,
         desc: t('how.subtitle'),
         canonicalPath: '/how-it-works',
+      },
+      '/academy': {
+        title: `${t('academy.title')} · ${baseName}`,
+        desc: t('academy.subtitle'),
+        canonicalPath: '/academy',
       },
       '/faq': {
         title: `${t('faq.title')} · ${baseName}`,
@@ -302,6 +309,7 @@ export function App() {
       .then((s) => {
         setSession(s);
         if (s.branding) setBranding(s.branding);
+        if (s.visitorCountry === 'RO') applyAutoLocale('ro');
         if (s.shopConfig) applyShopConfig(s.shopConfig);
       })
       .catch(() => undefined);
@@ -415,6 +423,14 @@ export function App() {
       <div className="flex flex-wrap items-center justify-center gap-4 text-[var(--text-2)] font-medium">
         <button
           type="button"
+          onClick={() => go('/academy')}
+          className="hover:text-[var(--accent)] transition-colors underline underline-offset-2 decoration-[color-mix(in_srgb,var(--border)_80%,transparent)]"
+        >
+          {t('academy.navLabel')}
+        </button>
+        <span>·</span>
+        <button
+          type="button"
           onClick={() => go('/faq')}
           className="hover:text-[var(--accent)] transition-colors underline underline-offset-2 decoration-[color-mix(in_srgb,var(--border)_80%,transparent)]"
         >
@@ -520,6 +536,32 @@ export function App() {
               go('/');
               startDemoScan();
             }}
+            shopEnabled={shopEnabled}
+            onOpenShop={() => go('/shop')}
+          />
+        </main>
+        {footer}
+        {cartDrawer}
+      </div>
+    );
+  }
+
+  if (path === '/academy') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--bg)]">
+        <Header company={session.company} onLogout={signOut} nav={nav} />
+        {maintenance}
+        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
+          <AcademyPage
+            onStartScan={() => {
+              setStep('connect');
+              go('/');
+            }}
+            onStartDemo={() => {
+              go('/');
+              startDemoScan();
+            }}
+            onOpenFaq={(hash = '') => go(`/faq${hash}`)}
             shopEnabled={shopEnabled}
             onOpenShop={() => go('/shop')}
           />

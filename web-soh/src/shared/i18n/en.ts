@@ -675,6 +675,28 @@ export const en = {
   'hardware.obd16Body':
     'Tesla Model 3, Model Y, Model S, and Model X do not expose battery CAN data on a dashboard socket — you need a vehicle-specific 16-pin OBD-II diagnostic harness. You can order our tested harness in the EVxScanner Store or purchase a compatible 16-pin adapter locally.',
   'hardware.compactLink': 'See compatible hardware & store adapters',
+  'nav.academy': 'HV Academy',
+  'academy.navLabel': 'EV HV Academy',
+  'academy.title': 'EV High-Voltage Academy & Troubleshooting',
+  'academy.subtitle': 'Structured guides explaining how EV high-voltage battery packs, BMS state estimation, cell balancing, and safety interlocks work — plus practical fault troubleshooting.',
+  'academy.indexTitle': 'Knowledge Index',
+  'academy.indexSubtitle': 'Jump directly to any EV HV architecture or diagnostic troubleshooting topic below.',
+  'academy.articleCount': '{n} guides',
+  'academy.readMinutes': '{min} min read',
+  'academy.searchPlaceholder': 'Search BMS, SOH, cell mV, isolation, 12V, DTCs…',
+  'academy.empty': 'No HV Academy guides match your search. Try another keyword or switch category.',
+  'academy.keyTakeaways': 'Key takeaways',
+  'academy.relatedGuides': 'Related guides',
+  'academy.openRelatedFaq': 'Open related FAQ & OBD fix',
+  'academy.ctaTitle': 'Ready to inspect a vehicle in real time?',
+  'academy.ctaBody': 'Apply these HV principles directly using your OBD-II adapter or test our built-in EV simulator.',
+  'results.academyTitle': 'Understand your HV readings & troubleshoot deeper',
+  'results.academyBody': 'Want to learn how your BMS calculates SOH %, what mV cell spread or isolation values mean, or how to diagnose 12V and HV faults? Explore our indexed EV HV Academy guides.',
+  'results.academyCta': 'Visit EV HV Academy',
+  'results.academyCellsLink': 'Cell balance & mV spread',
+  'results.academyIsolationLink': 'Isolation & safety checks',
+  'results.academyTroubleshootLink': 'HV troubleshooting & DTCs',
+  'results.academyAlertHint': 'Learn how to diagnose HV alerts & faults in EV HV Academy →',
 } as const;
 
 export type MessageKey = keyof typeof en;

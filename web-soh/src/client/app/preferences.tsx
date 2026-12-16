@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applyBrandingCss,
   cacheBranding,
@@ -15,6 +15,7 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 interface Preferences {
   locale: Locale;
   setLocale(locale: Locale): void;
+  applyAutoLocale(locale: Locale): void;
   t: Translate;
   theme: ThemePreference;
   setTheme(theme: ThemePreference): void;
@@ -24,10 +25,49 @@ interface Preferences {
 
 const PreferencesContext = createContext<Preferences | null>(null);
 
+export function resolveInitialLocale(params: {
+  savedLang?: string | null;
+  navigatorLanguage?: string | null;
+  navigatorLanguages?: readonly string[] | null;
+  timeZone?: string | null;
+}): Locale {
+  if (params.savedLang === 'en' || params.savedLang === 'ro') return params.savedLang;
+  if (params.navigatorLanguage && params.navigatorLanguage.toLowerCase().startsWith('ro')) return 'ro';
+  if (params.navigatorLanguages?.some((l) => typeof l === 'string' && l.toLowerCase().startsWith('ro'))) {
+    return 'ro';
+  }
+  if (params.timeZone && params.timeZone.trim() === 'Europe/Bucharest') return 'ro';
+  return 'en';
+}
+
+export function hasManualLocale(): boolean {
+  try {
+    const saved = localStorage.getItem('lang');
+    return saved === 'en' || saved === 'ro';
+  } catch {
+    return false;
+  }
+}
+
 function initialLocale(): Locale {
-  const saved = localStorage.getItem('lang');
-  if (saved === 'en' || saved === 'ro') return saved;
-  return navigator.language.toLowerCase().startsWith('ro') ? 'ro' : 'en';
+  let savedLang: string | null = null;
+  let timeZone: string | null = null;
+  try {
+    savedLang = localStorage.getItem('lang');
+  } catch {
+    savedLang = null;
+  }
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    timeZone = null;
+  }
+  return resolveInitialLocale({
+    savedLang,
+    navigatorLanguage: typeof navigator !== 'undefined' ? navigator.language : null,
+    navigatorLanguages: typeof navigator !== 'undefined' ? navigator.languages : null,
+    timeZone,
+  });
 }
 
 function initialTheme(): ThemePreference {
@@ -48,13 +88,25 @@ function applyTheme(theme: ThemePreference, brandColor: string): void {
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(initialLocale);
+  const hasManualLocaleRef = useRef<boolean>(hasManualLocale());
   const [theme, setThemeState] = useState<ThemePreference>(initialTheme);
   const [branding, setBrandingState] = useState<Branding>(readCachedBranding);
 
   const setLocale = useCallback((next: Locale) => {
-    localStorage.setItem('lang', next);
+    hasManualLocaleRef.current = true;
+    try {
+      localStorage.setItem('lang', next);
+    } catch {
+      // ignore storage errors
+    }
     setLocaleState(next);
   }, []);
+
+  const applyAutoLocale = useCallback((next: Locale) => {
+    if (hasManualLocaleRef.current) return;
+    setLocaleState(next);
+  }, []);
+
   const setTheme = useCallback((next: ThemePreference) => {
     localStorage.setItem('theme', next);
     setThemeState(next);
@@ -85,8 +137,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, [theme, branding.brandColor]);
 
   const value = useMemo(
-    () => ({ locale, setLocale, t: translator(locale), theme, setTheme, branding, setBranding }),
-    [locale, setLocale, theme, setTheme, branding, setBranding],
+    () => ({ locale, setLocale, applyAutoLocale, t: translator(locale), theme, setTheme, branding, setBranding }),
+    [locale, setLocale, applyAutoLocale, theme, setTheme, branding, setBranding],
   );
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }

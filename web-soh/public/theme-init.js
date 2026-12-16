@@ -4,7 +4,17 @@
     var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.classList.toggle('dark', dark);
-    var lang = localStorage.getItem('lang') || ((navigator.language || '').toLowerCase().indexOf('ro') === 0 ? 'ro' : 'en');
+    var tz = '';
+    try {
+      tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch (e) {}
+    var savedLang = localStorage.getItem('lang');
+    var lang =
+      savedLang === 'en' || savedLang === 'ro'
+        ? savedLang
+        : (navigator.language || '').toLowerCase().indexOf('ro') === 0 || tz === 'Europe/Bucharest'
+          ? 'ro'
+          : 'en';
     document.documentElement.lang = lang;
 
     var rawBrand = localStorage.getItem('evxscanner_branding_v1');

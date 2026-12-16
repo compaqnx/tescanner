@@ -25,7 +25,7 @@ import { SESSION_COOKIE } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
 import { resolveShopPricingContext } from '../utils/fx.js';
-import { resolveVisitorCountry } from '../utils/geo.js';
+import { resolveVisitorCountry, shopVisitorCountry } from '../utils/geo.js';
 
 const ClientEventSchema = z.strictObject({
   type: z.enum(['scan.started', 'scan.completed', 'scan.failed', 'scan.stopped', 'connect.failed']),
@@ -124,7 +124,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
     const tz = typeof query?.tz === 'string' ? query.tz.slice(0, 64) : undefined;
     // The scanner's first call: also counts the visit (no cookie, no stored IP).
     ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier, tz ? { tz } : undefined);
-    const visitorCountry = resolveVisitorCountry(request.headers, tz);
+    const visitorCountry = shopVisitorCountry(request.headers, request.ip, tz) ?? resolveVisitorCountry(request.headers, tz);
     const defaultCurrency = visitorCountry === 'RO' ? 'RON' : 'EUR';
     const pricing = settings.shopEnabled ? await resolveShopPricingContext(store, ctx.config) : null;
 

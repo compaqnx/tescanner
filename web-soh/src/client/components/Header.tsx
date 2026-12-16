@@ -314,6 +314,17 @@ export function Header({
 
                 <button
                   type="button"
+                  onClick={() => navigate('/academy')}
+                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+                    nav?.path === '/academy' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+                  }`}
+                >
+                  <span>{t('nav.academy')}</span>
+                  <Icon name="arrowRight" size={15} />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => navigate('/faq')}
                   className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
                     nav?.path === '/faq' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
@@ -566,6 +577,18 @@ export function Header({
                 }`}
               >
                 {t('hero.howItWorks')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/academy')}
+                className={`py-1.5 text-sm whitespace-nowrap shrink-0 transition-colors ${
+                  nav?.path === '/academy'
+                    ? 'text-[var(--text)] font-semibold'
+                    : 'text-[var(--text-2)] font-medium hover:text-[var(--text)]'
+                }`}
+              >
+                {t('nav.academy')}
               </button>
 
               <button

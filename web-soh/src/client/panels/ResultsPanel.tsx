@@ -143,6 +143,23 @@ export function ResultsPanel({
                 </button>
               </div>
             )}
+            {(health.verdict === 'check' || health.verdict === 'poor' || health.verdict === 'fair' || report.dtcs.length > 0) && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(
+                      health.verdict === 'check' || report.dtcs.length > 0
+                        ? '/academy#troubleshooting-dtcs-no-ready-12v'
+                        : '/academy#troubleshooting-low-soh-imbalance',
+                    )
+                  }
+                  className="text-xs font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+                >
+                  {t('results.academyAlertHint')}
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
               {can.pdf ? (
@@ -455,6 +472,53 @@ export function ResultsPanel({
           </div>
         </div>
       )}
+
+      {/* Suggest visiting EV HV Academy after scanning */}
+      <Card
+        title={t('results.academyTitle')}
+        subtitle={t('academy.navLabel')}
+        icon="book"
+        actions={
+          <button
+            type="button"
+            className="btn-base btn-secondary !min-h-[38px] !px-3.5 text-xs"
+            onClick={() => onNavigate('/academy')}
+          >
+            <span>{t('results.academyCta')}</span>
+            <Icon name="arrowRight" size={14} />
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[var(--text-2)] leading-relaxed">{t('results.academyBody')}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('/academy#cell-balance-voltage-delta')}
+              className="surface-inset px-3.5 py-2.5 text-left hover:border-[var(--accent)] transition-colors flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text)]"
+            >
+              <span>{t('results.academyCellsLink')}</span>
+              <Icon name="arrowRight" size={13} className="text-[var(--accent)] shrink-0" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/academy#hv-isolation-safety')}
+              className="surface-inset px-3.5 py-2.5 text-left hover:border-[var(--accent)] transition-colors flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text)]"
+            >
+              <span>{t('results.academyIsolationLink')}</span>
+              <Icon name="arrowRight" size={13} className="text-[var(--accent)] shrink-0" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/academy#troubleshooting-dtcs-no-ready-12v')}
+              className="surface-inset px-3.5 py-2.5 text-left hover:border-[var(--accent)] transition-colors flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text)]"
+            >
+              <span>{t('results.academyTroubleshootLink')}</span>
+              <Icon name="arrowRight" size={13} className="text-[var(--accent)] shrink-0" />
+            </button>
+          </div>
+        </div>
+      </Card>
 
       <PostScanFeedback
         report={localized}

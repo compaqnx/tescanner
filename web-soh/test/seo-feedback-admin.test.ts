@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ACADEMY_ARTICLES, filterAcademyArticles, findAcademyArticle } from '../src/shared/academy';
+import { resolveInitialLocale } from '../src/client/app/preferences';
 import { buildApp } from '../src/server/app';
 import { loadConfig } from '../src/server/config';
 
@@ -204,6 +206,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       const robots = await app.inject({ method: 'GET', url: '/robots.txt' });
       expect(robots.statusCode).toBe(200);
       expect(robots.headers['content-type']).toContain('text/plain');
+      expect(robots.body).toContain('Allow: /academy');
       expect(robots.body).toContain('Allow: /faq');
       expect(robots.body).toContain('User-agent: Googlebot');
       expect(robots.body).toContain('User-agent: Google-Extended');
@@ -214,6 +217,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       expect(sitemap.headers['content-type']).toContain('application/xml');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/how-it-works</loc>');
+      expect(sitemap.body).toContain('<loc>https://sohastic.com/academy</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/faq</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/shop</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/gdpr</loc>');
@@ -227,6 +231,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       const llms = await app.inject({ method: 'GET', url: '/llms.txt' });
       expect(llms.statusCode).toBe(200);
       expect(llms.body).toContain('Hyundai / Kia');
+      expect(llms.body).toContain('https://sohastic.com/academy');
       expect(llms.body).toContain('https://sohastic.com/');
 
       const llmsFull = await app.inject({ method: 'GET', url: '/llms-full.txt' });
@@ -234,7 +239,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       expect(llmsFull.body).toContain('Model 3 / Model Y');
 
       // Every public SPA route must return HTTP 200 (not 404) with canonical and Schema.org JSON-LD
-      for (const route of ['/', '/how-it-works', '/faq', '/gdpr', '/terms']) {
+      for (const route of ['/', '/how-it-works', '/academy', '/faq', '/gdpr', '/terms']) {
         const page = await app.inject({ method: 'GET', url: route });
         expect(page.statusCode).toBe(200);
         expect(page.headers['x-robots-tag']).toContain('index, follow');
@@ -388,4 +393,42 @@ describe('visitor bot detection and traffic sources', () => {
     await app.close();
   });
 });
+
+describe('Romania locale auto-detection & EV HV Academy knowledge base', () => {
+  it('defaults initial locale to RO for Europe/Bucharest or Romanian browser unless manually saved', () => {
+    expect(resolveInitialLocale({ timeZone: 'Europe/Bucharest', navigatorLanguage: 'en-US' })).toBe('ro');
+    expect(resolveInitialLocale({ navigatorLanguage: 'ro-RO', timeZone: 'UTC' })).toBe('ro');
+    expect(resolveInitialLocale({ navigatorLanguages: ['en-US', 'ro'], timeZone: 'Europe/London' })).toBe('ro');
+    expect(resolveInitialLocale({ savedLang: 'en', timeZone: 'Europe/Bucharest', navigatorLanguage: 'ro-RO' })).toBe('en');
+    expect(resolveInitialLocale({ timeZone: 'Europe/Berlin', navigatorLanguage: 'en-US' })).toBe('en');
+  });
+
+  it('returns visitorCountry RO from /api/session when geo header or Bucharest timezone is present', async () => {
+    const app = await buildApp(
+      loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET, ADMIN_PASSWORD: PASSWORD }),
+      { logger: false },
+    );
+    const byHeader = await app.inject({ method: 'GET', url: '/api/session', headers: { 'cf-ipcountry': 'RO' } });
+    expect(byHeader.statusCode).toBe(200);
+    expect(byHeader.json()).toMatchObject({ visitorCountry: 'RO' });
+
+    const byTz = await app.inject({ method: 'GET', url: '/api/session?tz=Europe%2FBucharest' });
+    expect(byTz.statusCode).toBe(200);
+    expect(byTz.json()).toMatchObject({ visitorCountry: 'RO' });
+    await app.close();
+  });
+
+  it('maintains uniquely indexed bilingual EV HV Academy articles and supports category/keyword filtering', () => {
+    expect(ACADEMY_ARTICLES.length).toBeGreaterThanOrEqual(8);
+    const ids = new Set(ACADEMY_ARTICLES.map((a) => a.id));
+    const indexes = new Set(ACADEMY_ARTICLES.map((a) => a.index));
+    expect(ids.size).toBe(ACADEMY_ARTICLES.length);
+    expect(indexes.size).toBe(ACADEMY_ARTICLES.length);
+
+    expect(findAcademyArticle('hv-pack-architecture')?.index).toBe('01');
+    const troubleshootingRo = filterAcademyArticles('troubleshooting', '12V', 'ro');
+    expect(troubleshootingRo.some((a) => a.id === 'troubleshooting-dtcs-no-ready-12v')).toBe(true);
+  });
+});
+
 
