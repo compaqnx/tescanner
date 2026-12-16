@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import { usePreferences } from '../app/preferences';
@@ -33,14 +33,38 @@ interface Props {
   capacity: number | null;
   onCapacity(capacity: number | null): void;
   onContinue(): void;
+  autoDetectEnabled?: boolean;
 }
 
-export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity, onContinue }: Props) {
+export function PreparePanel({
+  compat,
+  profile,
+  onProfile,
+  capacity,
+  onCapacity,
+  onContinue,
+  autoDetectEnabled = true,
+}: Props) {
   const { t, locale } = usePreferences();
   const info = profile === 'auto' ? undefined : getProfileInfo(profile);
   const usable = compat.secure && (compat.bluetooth || compat.serial);
   const detailsRef = useRef<HTMLDivElement | null>(null);
   const continueRef = useRef<HTMLDivElement | null>(null);
+
+  // Collapsed by default on mobile or squeezed desktop windows (< 1024px); expanded on desktop.
+  const [checklistOpen, setChecklistOpen] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const onChange = (event: MediaQueryListEvent) => {
+      setChecklistOpen(!event.matches);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // After a vehicle is picked, bring its details and the Continue button into view.
   const choose = (next: ProfileId | 'auto') => {
@@ -53,21 +77,41 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left column: Pre-scan checklist + Browser readiness */}
       <div className="lg:col-span-5 space-y-6">
-        <Card title={t('prepare.title')} subtitle={t('prepare.checklist')} icon="car">
-          <ol className="space-y-3.5">
-            {(['prepare.item1', 'prepare.item2', 'prepare.item3', 'prepare.item4'] as MessageKey[]).map((key, i) => (
-              <li key={key} className="flex items-start gap-3 text-sm text-[var(--text-2)] leading-relaxed">
-                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold mono text-[var(--text)]">
-                  {i + 1}
-                </span>
-                <span>{t(key)}</span>
-              </li>
-            ))}
-          </ol>
+        <Card
+          title={t('prepare.title')}
+          subtitle={checklistOpen ? t('prepare.checklist') : t('prepare.checklist.collapsedHint')}
+          icon="car"
+          collapsed={!checklistOpen}
+          actions={
+            <button
+              type="button"
+              aria-expanded={checklistOpen}
+              aria-controls="prepare-checklist-body"
+              aria-label={t('prepare.checklist.toggleLabel')}
+              onClick={() => setChecklistOpen((v) => !v)}
+              className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] transition-colors"
+            >
+              <span>{t(checklistOpen ? 'common.hide' : 'common.show')}</span>
+              <Icon name="chevronDown" size={14} className={`transition-transform duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
+            </button>
+          }
+        >
+          <div id="prepare-checklist-body">
+            <ol className="space-y-3.5">
+              {(['prepare.item1', 'prepare.item2', 'prepare.item3', 'prepare.item4'] as MessageKey[]).map((key, i) => (
+                <li key={key} className="flex items-start gap-3 text-sm text-[var(--text-2)] leading-relaxed">
+                  <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold mono text-[var(--text)]">
+                    {i + 1}
+                  </span>
+                  <span>{t(key)}</span>
+                </li>
+              ))}
+            </ol>
 
-          <Banner kind="info" icon="eye" title={t('focus.title')} className="mt-5">
-            {t('focus.body')}
-          </Banner>
+            <Banner kind="info" icon="eye" title={t('focus.title')} className="mt-5">
+              {t('focus.body')}
+            </Banner>
+          </div>
         </Card>
 
         <Card title={t('compat.title')} icon="globe">
@@ -109,32 +153,37 @@ export function PreparePanel({ compat, profile, onProfile, capacity, onCapacity,
                 value={profile}
                 onChange={(event) => choose(event.target.value as ProfileId | 'auto')}
               >
-                <option value="auto">{t('prepare.vehicle.auto')}</option>
+                {autoDetectEnabled && <option value="auto">{t('prepare.vehicle.auto')}</option>}
                 {PROFILES.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.make === 'Any' ? p.name : `${p.make} — ${p.name}`}
                   </option>
                 ))}
               </select>
+              {!autoDetectEnabled && (
+                <p className="mt-1.5 text-xs text-[var(--text-3)]">{t('prepare.vehicle.manualHint')}</p>
+              )}
             </div>
 
             {/* Quick interactive vehicle cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => choose('auto')}
-                className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
-                  profile === 'auto'
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
-                }`}
-              >
-                <VehicleBrandLogo id="auto" active={profile === 'auto'} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
-                  <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">Hyundai · Kia · Nissan · OBD-II</div>
-                </div>
-              </button>
+              {autoDetectEnabled && (
+                <button
+                  type="button"
+                  onClick={() => choose('auto')}
+                  className={`flex items-start gap-3 text-left rounded-[6px] border p-3.5 transition-colors ${
+                    profile === 'auto'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--text-3)]'
+                  }`}
+                >
+                  <VehicleBrandLogo id="auto" active={profile === 'auto'} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
+                    <div className="text-xs text-[var(--text-2)] mt-0.5 truncate">Hyundai · Kia · Nissan · OBD-II</div>
+                  </div>
+                </button>
+              )}
 
               {PROFILES.map((p) => {
                 const selected = profile === p.id;

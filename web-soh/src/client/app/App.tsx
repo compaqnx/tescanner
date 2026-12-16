@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MessageKey } from '../../shared/i18n';
-import type { ProfileId } from '../../shared/profiles';
+import { PROFILES, type ProfileId } from '../../shared/profiles';
 import type { Order, OrderItem, Product, ShopCurrency, ShopPublicConfig } from '../../shared/shop';
 import { getSession, listShopProducts, logout, pingVisit, signOutAccount, type AccountUser, type SessionInfo } from '../api';
 import { AccountPage } from '../account/AccountPage';
@@ -11,6 +11,7 @@ import { Banner, Card, Icon } from '../components/ui';
 import { SIMULATED_CARS } from '../obd/simulator/cars';
 import { SimulatedElm327 } from '../obd/simulator/simulatedElm';
 import type { Transport } from '../obd/transport/types';
+import { FaqPage } from '../pages/FaqPage';
 import { HowItWorksPage } from '../pages/HowItWorksPage';
 import { LegalPage } from '../pages/LegalPage';
 import { AuthGate } from '../panels/AuthGate';
@@ -43,8 +44,8 @@ function usePath(): [string, (path: string) => void] {
   }, []);
   const go = (next: string) => {
     window.history.pushState(null, '', next);
-    setPath(next.split('?')[0]!);
-    window.scrollTo({ top: 0 });
+    setPath(next.split(/[?#]/)[0] || '/');
+    if (!next.includes('#')) window.scrollTo({ top: 0 });
   };
   return [path, go];
 }
@@ -170,6 +171,11 @@ export function App() {
         desc: t('how.subtitle'),
         canonicalPath: '/how-it-works',
       },
+      '/faq': {
+        title: `${t('faq.title')} · ${baseName}`,
+        desc: t('faq.subtitle'),
+        canonicalPath: '/faq',
+      },
       '/shop': {
         title: `${t('nav.shop')} · ${baseName}`,
         desc: t('shop.subtitle'),
@@ -215,6 +221,12 @@ export function App() {
       return () => clearTimeout(timer);
     }
   }, [step, scan.state?.phase]);
+
+  useEffect(() => {
+    if (session && session.autoDetectVehicle === false && profile === 'auto') {
+      setProfile(PROFILES[0].id);
+    }
+  }, [session, profile]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -323,10 +335,13 @@ export function App() {
     scan.start(transport, { locale, profile, userCapacityKwh: capacity ?? undefined });
   };
 
+  const autoDetectEnabled = session.autoDetectVehicle !== false;
+
   const startDemoScan = () => {
-    setProfile('auto');
+    const demoProfile: ProfileId | 'auto' = autoDetectEnabled ? 'auto' : 'hyundai-kia';
+    setProfile(demoProfile);
     setStep('scan');
-    scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), { locale, profile: 'auto' });
+    scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), { locale, profile: demoProfile });
   };
 
   const accountLabel = session.user ? session.user.name || session.user.email : session.code?.label ?? null;
@@ -339,10 +354,11 @@ export function App() {
     signedIn: Boolean(session.user),
     accountLabel,
     shopEnabled,
+    autoDetectEnabled,
     cartCount: cart.totalCount,
     onOpenCart: shopEnabled ? () => setCartOpen(true) : undefined,
     onSelectProfile: (next: ProfileId | 'auto') => {
-      setProfile(next);
+      setProfile(next === 'auto' && !autoDetectEnabled ? PROFILES[0].id : next);
       setCapacity(null);
       setStep('prepare');
     },
@@ -381,6 +397,14 @@ export function App() {
         {siteTitle} · {leadWithHowItWorks}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-4 text-[var(--text-2)] font-medium">
+        <button
+          type="button"
+          onClick={() => go('/faq')}
+          className="hover:text-[var(--accent)] transition-colors underline underline-offset-2 decoration-[color-mix(in_srgb,var(--border)_80%,transparent)]"
+        >
+          {t('faq.navLabel')}
+        </button>
+        <span>·</span>
         <button
           type="button"
           onClick={() => go('/gdpr')}
@@ -472,6 +496,31 @@ export function App() {
         {maintenance}
         <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
           <HowItWorksPage
+            onStartScan={() => {
+              setStep('connect');
+              go('/');
+            }}
+            onStartDemo={() => {
+              go('/');
+              startDemoScan();
+            }}
+            shopEnabled={shopEnabled}
+            onOpenShop={() => go('/shop')}
+          />
+        </main>
+        {footer}
+        {cartDrawer}
+      </div>
+    );
+  }
+
+  if (path === '/faq') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--bg)]">
+        <Header company={session.company} onLogout={signOut} nav={nav} />
+        {maintenance}
+        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
+          <FaqPage
             onStartScan={() => {
               setStep('connect');
               go('/');
@@ -665,10 +714,16 @@ export function App() {
                 capacity={capacity}
                 onCapacity={setCapacity}
                 onContinue={() => setStep('connect')}
+                autoDetectEnabled={autoDetectEnabled}
               />
             )}
             {step === 'connect' && (
-              <ConnectPanel compat={compat} onConnected={onConnected} onBack={() => setStep('prepare')} />
+              <ConnectPanel
+                compat={compat}
+                onConnected={onConnected}
+                onBack={() => setStep('prepare')}
+                onOpenFaq={() => go('/faq#troubleshooting')}
+              />
             )}
             {step === 'scan' && scan.state && (
               <ScanPanel
@@ -683,6 +738,7 @@ export function App() {
                   scan.reset();
                   setStep('prepare');
                 }}
+                onOpenFaq={() => go('/faq#troubleshooting')}
               />
             )}
             {step === 'results' && scan.state && (

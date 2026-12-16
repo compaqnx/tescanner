@@ -44,6 +44,9 @@ const PATHS = {
   heart: 'M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z',
   flag: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  share: 'M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8M16 6l-4-4-4 4M12 2v13',
+  help: 'M12 22a10 10 0 100-20 10 10 0 000 20zM9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01',
+  search: 'M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.35-4.35',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -103,18 +106,24 @@ export function Card({
   children,
   actions,
   className = '',
+  collapsed = false,
 }: {
   title?: string;
   subtitle?: string;
   icon?: IconName;
-  children: ReactNode;
+  children?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  collapsed?: boolean;
 }) {
   return (
     <section className={`surface-card p-5 sm:p-6 ${className}`}>
       {title && (
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[var(--border)]">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${
+            collapsed ? '' : 'pb-4 mb-4 border-b border-[var(--border)]'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             {icon && (
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
@@ -129,7 +138,7 @@ export function Card({
           {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
         </div>
       )}
-      {children}
+      {!collapsed && children}
     </section>
   );
 }

@@ -263,6 +263,11 @@ export function AccountPage({
             window.scrollTo({ top: 0, behavior: 'smooth' });
             return true;
           }}
+          onQuickPassport={async (reportId, label) => {
+            const created = await createPassport({ reportId, reuse: true, label });
+            await reload();
+            return created;
+          }}
           onDelete={async (id) => {
             await deleteMyReport(id);
             await reload();
@@ -343,6 +348,7 @@ function CarsTab({
   passports,
   onManage,
   onShare,
+  onQuickPassport,
   onDelete,
 }: {
   cars: CarRow[];
@@ -350,6 +356,7 @@ function CarsTab({
   passports: Passport[];
   onManage(): void;
   onShare(input: { reportId: string; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<boolean>;
+  onQuickPassport(reportId: string, label: string): Promise<Passport>;
   onDelete(id: string): Promise<void>;
 }) {
   const { t, locale } = usePreferences();
@@ -466,7 +473,19 @@ function CarsTab({
                     {t('account.downloadPdf')}
                   </a>
                 )}
-                {report.stored && <StickerButton reportId={report.id} />}
+                {report.stored && (
+                  <StickerButton
+                    reportId={report.id}
+                    passportUrl={
+                      passports.find(
+                        (p) =>
+                          p.live &&
+                          ((report.vin && p.vin === report.vin) || p.reportId === report.id),
+                      )?.url ?? null
+                    }
+                    onActivatePassport={() => onQuickPassport(report.id, carName(report, t('results.vehicle')))}
+                  />
+                )}
                 <button
                   type="button"
                   className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"

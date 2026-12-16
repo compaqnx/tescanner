@@ -300,6 +300,19 @@ export function SettingsPage() {
                 </span>
               </span>
             </label>
+
+            <label className="flex items-start gap-3 text-sm cursor-pointer pt-2 border-t border-[var(--border)]">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                checked={draft.autoDetectVehicle}
+                onChange={(e) => set('autoDetectVehicle', e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <strong className="block text-[var(--text)]">{t('settings.autoDetectVehicle')}</strong>
+                <span className="block text-xs text-[var(--text-2)]">{t('settings.autoDetectVehicleHint')}</span>
+              </span>
+            </label>
           </div>
         </Card>
 

@@ -9,8 +9,7 @@ import { VISITOR_LOCKED } from '../../shared/tiers';
 import { checkVin } from '../../shared/vin';
 import { ApiError, createPassport, downloadReportPdf, saveScan, submitFeedback, type FeedbackCategory, type Passport, type SessionInfo } from '../api';
 import { PassportLink } from '../components/PassportLink';
-import { downloadCanvas, verifyUrl } from '../qr';
-import { renderSummaryImage, summaryFilename } from '../summaryImage';
+import { StickerShareModal } from '../components/StickerShareModal';
 import { usePreferences } from '../app/preferences';
 import { CellChart } from '../components/CellChart';
 import { Gauge } from '../components/Gauge';
@@ -38,7 +37,7 @@ export function ResultsPanel({
   session: SessionInfo;
   onNavigate(path: string): void;
 }) {
-  const { t, locale, branding } = usePreferences();
+  const { t, locale } = usePreferences();
   const [operator, setOperator] = useState<OperatorInput>({});
   const [activeTab, setActiveTab] = useState<ResultsTab>('all');
   const report = useMemo(() => applyOperatorInput(scanned, operator), [scanned, operator]);
@@ -52,31 +51,10 @@ export function ResultsPanel({
   const can = session.entitlements;
   const scanId = report.meta.scanId;
   const isDemo = report.meta.adapter.transport === 'simulator';
-  const [imaging, setImaging] = useState(false);
+  const [stickerOpen, setStickerOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [passport, setPassport] = useState<Passport | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
-
-  const summaryImage = async () => {
-    setImaging(true);
-    setError(null);
-    try {
-      const canvas = await renderSummaryImage({
-        report: localized,
-        health,
-        t,
-        locale,
-        branding,
-        qrUrl: scanId ? verifyUrl(scanId) : undefined,
-        reportId: scanId,
-      });
-      await downloadCanvas(canvas, summaryFilename(localized));
-    } catch (e) {
-      setError(t('results.summaryImageFailed', { message: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      setImaging(false);
-    }
-  };
 
   const share = async () => {
     setShareError(null);
@@ -154,6 +132,17 @@ export function ResultsPanel({
             {health.sohSource && (
               <p className="text-xs text-[var(--text-3)]">{t(`results.sohSource.${health.sohSource}` as MessageKey)}</p>
             )}
+            {(health.verdict === 'unknown' || Boolean(health.verdictReason)) && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/faq#troubleshooting')}
+                  className="text-xs font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+                >
+                  {t('faq.incompleteHint')}
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2">
               {can.pdf ? (
@@ -167,12 +156,10 @@ export function ResultsPanel({
                   {t('tier.createAccount')}
                 </button>
               )}
-              {can.pdf && (
-                <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={summaryImage} disabled={imaging}>
-                  <Icon name="image" size={16} />
-                  {imaging ? t('results.summaryImageBusy') : t('results.summaryImage')}
-                </button>
-              )}
+              <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={() => setStickerOpen(true)}>
+                <Icon name="share" size={16} />
+                {t('sticker.shareButton')}
+              </button>
               {session.user && !isDemo && (
                 <button type="button" className="btn-base btn-secondary !min-h-[44px] !px-5" onClick={share} disabled={sharing || saved === 'saving'}>
                   <Icon name="external" size={16} />
@@ -264,13 +251,31 @@ export function ResultsPanel({
 
       {saved === 'failed' && (
         <Banner kind="warn" icon="alert">
-          {t('results.saveFailed')}
+          <div className="space-y-1">
+            <p>{t('results.saveFailed')}</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('/faq#troubleshooting')}
+              className="text-xs font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+            >
+              {t('faq.errorHint')}
+            </button>
+          </div>
         </Banner>
       )}
       {saved === 'saved' && <p className="text-xs text-[var(--text-3)] px-1">{t('results.saved')}</p>}
       {error && (
         <Banner kind="bad" icon="alert">
-          {error}
+          <div className="space-y-1">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('/faq#troubleshooting')}
+              className="text-xs font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+            >
+              {t('faq.errorHint')}
+            </button>
+          </div>
         </Banner>
       )}
       {report.battery.charging === 'charging' && (
@@ -416,13 +421,24 @@ export function ResultsPanel({
 
             {showDiagnostics && sections.missing.length > 0 && (
               <Card title={t('results.missing')} icon="info">
-                <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-[var(--text-2)]">
-                  {sections.missing.map((key, idx) => (
-                    <span key={key}>
-                      {t(key)}
-                      {idx < sections.missing.length - 1 ? ' ·' : ''}
-                    </span>
-                  ))}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-[var(--text-2)]">
+                    {sections.missing.map((key, idx) => (
+                      <span key={key}>
+                        {t(key)}
+                        {idx < sections.missing.length - 1 ? ' ·' : ''}
+                      </span>
+                    ))}
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/faq#troubleshooting')}
+                      className="text-xs font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+                    >
+                      {t('faq.incompleteHint')}
+                    </button>
+                  </div>
                 </div>
               </Card>
             )}
@@ -445,6 +461,24 @@ export function ResultsPanel({
         sohPct={health.sohPct}
         verdict={health.verdict}
         session={session}
+      />
+
+      <StickerShareModal
+        open={stickerOpen}
+        onClose={() => setStickerOpen(false)}
+        report={localized}
+        reportId={!isDemo && saved === 'saved' ? scanId : undefined}
+        passportUrl={passport?.url ?? null}
+        canActivatePassport={Boolean(session.user && !isDemo && scanId && saved === 'saved')}
+        onActivatePassport={
+          session.user && !isDemo && scanId && saved === 'saved'
+            ? async () => {
+                const created = await createPassport({ reportId: scanId, reuse: true, label: carTitle });
+                setPassport(created);
+                return created;
+              }
+            : undefined
+        }
       />
     </div>
   );

@@ -139,6 +139,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       },
       maintenance: maintenanceMessage(),
       shopEnabled: settings.shopEnabled,
+      autoDetectVehicle: settings.autoDetectVehicle,
       visitorCountry,
       shopConfig: pricing
         ? {

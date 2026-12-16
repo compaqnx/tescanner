@@ -52,6 +52,8 @@ export const SettingsSchema = z.strictObject({
   shopShippingFeeCents: z.number().int().min(0).max(500_000).default(1200),
   /** Minimum subtotal in EUR cents for free shipping (0 = always charge shipping fee when > 0). */
   shopFreeShippingMinCents: z.number().int().min(0).max(5_000_000).default(15000),
+  /** Allow automatic vehicle profile detection from VIN on the scanner Prepare step. */
+  autoDetectVehicle: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const SettingsPatchSchema = SettingsSchema.partial();

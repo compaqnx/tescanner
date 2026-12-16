@@ -15,9 +15,10 @@ interface Props {
   compat: Compat;
   onConnected(transport: Transport): void;
   onBack(): void;
+  onOpenFaq?(): void;
 }
 
-export function ConnectPanel({ compat, onConnected, onBack }: Props) {
+export function ConnectPanel({ compat, onConnected, onBack, onOpenFaq }: Props) {
   const { t } = usePreferences();
   const [baud, setBaud] = useState<number>(38400);
   const [demoCar, setDemoCar] = useState<SimulatedCarId>('kona');
@@ -57,7 +58,30 @@ export function ConnectPanel({ compat, onConnected, onBack }: Props) {
       )}
       {error && (
         <Banner kind="bad" icon="alert">
-          {error}
+          <div className="space-y-1.5">
+            <p>{error}</p>
+            {onOpenFaq && (
+              <button
+                type="button"
+                onClick={onOpenFaq}
+                className="font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+              >
+                {t('faq.errorHint')}
+              </button>
+            )}
+          </div>
+        </Banner>
+      )}
+
+      {!bleReady && !serialReady && onOpenFaq && (
+        <Banner kind="warn" icon="help">
+          <button
+            type="button"
+            onClick={onOpenFaq}
+            className="font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+          >
+            {t('faq.errorHint')}
+          </button>
         </Banner>
       )}
 

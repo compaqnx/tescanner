@@ -180,6 +180,41 @@ const ROUTES: Record<string, RouteSeoSpec> = {
         <ul>${buildProfileSummaryList()}</ul>
       </main>`,
   },
+  '/faq': {
+    path: '/faq',
+    title: 'FAQs & Troubleshooting — Sohastic EV Battery Health Scanner',
+    description:
+      'Answers and troubleshooting steps for Web Bluetooth & USB OBD-II adapters, Bluetooth pairing errors, incomplete readings, SOH calculations, and Battery Passports.',
+    robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+    ogType: 'website',
+    jsonLd: (origin, siteName) => [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: FAQ_ENTRIES.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.a,
+          },
+        })),
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: siteName, item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: 'FAQs & Troubleshooting', item: `${origin}/faq` },
+        ],
+      },
+    ],
+    noscriptHtml: (siteName) => `
+      <main style="max-width:860px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6">
+        <h1>${escapeHtml(siteName)} — FAQs &amp; Troubleshooting</h1>
+        <p>Resolve Bluetooth pairing failures, dropped browser scans, unknown SOH values, and learn how EV battery diagnostics and Battery Passports work.</p>
+      </main>`,
+  },
   '/shop': {
     path: '/shop',
     title: 'OBD-II EV Scanners, Adapters & Harnesses — Sohastic Store',
@@ -349,6 +384,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       'User-agent: *',
       'Allow: /',
       'Allow: /how-it-works',
+      'Allow: /faq',
       'Allow: /shop',
       'Allow: /gdpr',
       'Allow: /terms',
@@ -405,6 +441,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
     const entries: Array<{ path: string; changefreq: string; priority: string }> = [
       { path: '/', changefreq: 'weekly', priority: '1.0' },
       { path: '/how-it-works', changefreq: 'monthly', priority: '0.9' },
+      { path: '/faq', changefreq: 'monthly', priority: '0.8' },
       ...(settings.shopEnabled ? [{ path: '/shop', changefreq: 'weekly', priority: '0.8' }] : []),
       { path: '/gdpr', changefreq: 'yearly', priority: '0.4' },
       { path: '/terms', changefreq: 'yearly', priority: '0.4' },
@@ -457,6 +494,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       '## Key Pages',
       `- [EV Battery Scanner](${origin}/): Connect a Bluetooth LE or USB OBD-II adapter in Chrome/Edge to check SOH, cell voltages, temperatures, and DTCs.`,
       `- [How It Works](${origin}/how-it-works): Supported adapters, diagnostic steps, and metric explanations.`,
+      `- [FAQs & Troubleshooting](${origin}/faq): Fixes for Bluetooth pairing, dropped scans, missing SOH data, and passport sharing.`,
       ...(settings.shopEnabled ? [`- [Hardware Store](${origin}/shop): Verified BLE 5.0 OBD-II adapters, CAN-FD USB-C interfaces, and Tesla diagnostic harnesses.`] : []),
       `- [GDPR & Privacy](${origin}/gdpr): Privacy policy, VIN handling, and IP anonymization details.`,
       `- [Terms & Conditions](${origin}/terms): Diagnostic safety and marketplace terms.`,

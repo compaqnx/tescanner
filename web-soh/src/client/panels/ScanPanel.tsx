@@ -10,9 +10,10 @@ interface Props {
   onStop(): void;
   onRetry(): void;
   onBack(): void;
+  onOpenFaq?(): void;
 }
 
-export function ScanPanel({ state, focusLost, onStop, onRetry, onBack }: Props) {
+export function ScanPanel({ state, focusLost, onStop, onRetry, onBack, onOpenFaq }: Props) {
   const { t, locale } = usePreferences();
   const { report } = state;
   const [copied, setCopied] = useState(false);
@@ -58,7 +59,18 @@ export function ScanPanel({ state, focusLost, onStop, onRetry, onBack }: Props) 
 
       {failed && state.phase === 'error' && (
         <Banner kind="bad" icon="alert">
-          {state.errorKey ? t(state.errorKey) : t('scan.error', { message: state.error ?? '' })}
+          <div className="space-y-1.5">
+            <p>{state.errorKey ? t(state.errorKey) : t('scan.error', { message: state.error ?? '' })}</p>
+            {onOpenFaq && (
+              <button
+                type="button"
+                onClick={onOpenFaq}
+                className="font-semibold text-[var(--accent)] underline underline-offset-4 hover:opacity-85"
+              >
+                {t('faq.errorHint')}
+              </button>
+            )}
+          </div>
         </Banner>
       )}
 
@@ -115,14 +127,28 @@ export function ScanPanel({ state, focusLost, onStop, onRetry, onBack }: Props) 
           </ol>
 
           {failed && (
-            <div className="flex flex-wrap justify-end gap-2.5 mt-5 pt-4 border-t border-[var(--border)]">
-              <button type="button" className="btn-base btn-secondary" onClick={onBack}>
-                {t('common.back')}
-              </button>
-              <button type="button" className="btn-base btn-primary" onClick={onRetry}>
-                <Icon name="refresh" size={15} />
-                {t('scan.retry')}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 mt-5 pt-4 border-t border-[var(--border)]">
+              {onOpenFaq ? (
+                <button
+                  type="button"
+                  className="btn-base btn-secondary !text-xs"
+                  onClick={onOpenFaq}
+                >
+                  <Icon name="help" size={14} />
+                  <span>{t('nav.faq')}</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button type="button" className="btn-base btn-secondary" onClick={onBack}>
+                  {t('common.back')}
+                </button>
+                <button type="button" className="btn-base btn-primary" onClick={onRetry}>
+                  <Icon name="refresh" size={15} />
+                  {t('scan.retry')}
+                </button>
+              </div>
             </div>
           )}
         </Card>

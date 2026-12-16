@@ -24,6 +24,7 @@ export interface SessionInfo {
   /** Maintenance message: logins and reports are paused. */
   maintenance?: string | null;
   shopEnabled?: boolean;
+  autoDetectVehicle?: boolean;
   visitorCountry?: string | null;
   shopConfig?: ShopPublicConfig | null;
   publicStats?: { finishedScans: number } | null;

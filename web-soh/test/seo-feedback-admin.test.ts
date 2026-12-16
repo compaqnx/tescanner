@@ -203,6 +203,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       const robots = await app.inject({ method: 'GET', url: '/robots.txt' });
       expect(robots.statusCode).toBe(200);
       expect(robots.headers['content-type']).toContain('text/plain');
+      expect(robots.body).toContain('Allow: /faq');
       expect(robots.body).toContain('User-agent: Googlebot');
       expect(robots.body).toContain('User-agent: Google-Extended');
       expect(robots.body).toContain('Sitemap: https://sohastic.com/sitemap.xml');
@@ -212,6 +213,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       expect(sitemap.headers['content-type']).toContain('application/xml');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/how-it-works</loc>');
+      expect(sitemap.body).toContain('<loc>https://sohastic.com/faq</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/shop</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/gdpr</loc>');
       expect(sitemap.body).toContain('<loc>https://sohastic.com/terms</loc>');
@@ -231,7 +233,7 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       expect(llmsFull.body).toContain('Model 3 / Model Y');
 
       // Every public SPA route must return HTTP 200 (not 404) with canonical and Schema.org JSON-LD
-      for (const route of ['/', '/how-it-works', '/gdpr', '/terms']) {
+      for (const route of ['/', '/how-it-works', '/faq', '/gdpr', '/terms']) {
         const page = await app.inject({ method: 'GET', url: route });
         expect(page.statusCode).toBe(200);
         expect(page.headers['x-robots-tag']).toContain('index, follow');
@@ -252,6 +254,46 @@ describe('SEO, sitemap, robots.txt, and Google AI mode visibility', () => {
       else process.env.STATIC_DIR = prevStatic;
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('exposes and persists autoDetectVehicle toggle between admin settings and /api/session', async () => {
+    const app = await buildApp(
+      loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET, ADMIN_PASSWORD: PASSWORD }),
+      { logger: false },
+    );
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/admin/session',
+      headers: jsonHeaders,
+      payload: { password: PASSWORD },
+    });
+    const admin = { ...jsonHeaders, cookie: cookieOf(login) };
+
+    const initialSession = await app.inject({ method: 'GET', url: '/api/session' });
+    expect(initialSession.statusCode).toBe(200);
+    expect(initialSession.json()).toMatchObject({ autoDetectVehicle: true });
+
+    const updated = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { autoDetectVehicle: false },
+    });
+    expect(updated.statusCode).toBe(200);
+
+    const disabledSession = await app.inject({ method: 'GET', url: '/api/session' });
+    expect(disabledSession.json()).toMatchObject({ autoDetectVehicle: false });
+
+    await app.inject({
+      method: 'PUT',
+      url: '/api/admin/settings',
+      headers: admin,
+      payload: { autoDetectVehicle: true },
+    });
+    const reEnabledSession = await app.inject({ method: 'GET', url: '/api/session' });
+    expect(reEnabledSession.json()).toMatchObject({ autoDetectVehicle: true });
+
+    await app.close();
   });
 });
 

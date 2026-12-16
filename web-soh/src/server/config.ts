@@ -154,7 +154,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!/^\/[a-zA-Z0-9_-]{4,64}$/.test(adminPath)) {
     throw new Error('ADMIN_PATH must be a single path segment like /ops-7k9m2p (4-64 chars: letters, digits, _ or -).');
   }
-  const reservedAdminPaths = new Set(['/api', '/shop', '/account', '/how-it-works', '/gdpr', '/terms', '/assets', '/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt']);
+  const reservedAdminPaths = new Set(['/api', '/shop', '/account', '/how-it-works', '/faq', '/gdpr', '/terms', '/assets', '/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt']);
   if (reservedAdminPaths.has(adminPath.toLowerCase())) {
     throw new Error(`ADMIN_PATH "${adminPath}" conflicts with a public route.`);
   }
@@ -197,6 +197,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       fxManualEurToRon: 5.35,
       shopShippingFeeCents: 1200,
       shopFreeShippingMinCents: 15000,
+      autoDetectVehicle: true,
     },
   };
 }

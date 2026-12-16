@@ -1,36 +1,40 @@
 /**
- * "Sticker" button in the account's scan history: fetches the stored report
- * and draws the same summary image the results page offers after a scan.
+ * "Sticker / Share" button in the account's scan history: fetches the stored report
+ * and opens the social share & PNG download modal with optional live QR passport activation.
  */
 import { useState } from 'react';
-import { assess } from '../../shared/health';
-import { myReport } from '../api';
+import type { ScanReport } from '../../shared/report';
+import { myReport, type Passport } from '../api';
 import { usePreferences } from '../app/preferences';
+import { StickerShareModal } from '../components/StickerShareModal';
 import { Icon } from '../components/ui';
-import { downloadCanvas, verifyUrl } from '../qr';
-import { renderSummaryImage, summaryFilename } from '../summaryImage';
 
-export function StickerButton({ reportId }: { reportId: string }) {
-  const { t, locale, branding } = usePreferences();
+export function StickerButton({
+  reportId,
+  passportUrl,
+  onActivatePassport,
+}: {
+  reportId: string;
+  passportUrl?: string | null;
+  onActivatePassport?(): Promise<Passport | null>;
+}) {
+  const { t } = usePreferences();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<ScanReport | null>(null);
+  const [open, setOpen] = useState(false);
 
-  const download = async () => {
+  const openModal = async () => {
+    if (report) {
+      setOpen(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const { report: stored } = await myReport(reportId);
-      const report = { ...stored, meta: { ...stored.meta, locale } };
-      const canvas = await renderSummaryImage({
-        report,
-        health: assess(report),
-        t,
-        locale,
-        branding,
-        qrUrl: verifyUrl(reportId),
-        reportId,
-      });
-      await downloadCanvas(canvas, summaryFilename(report));
+      setReport(stored);
+      setOpen(true);
     } catch (e) {
       setError(t('results.summaryImageFailed', { message: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -43,14 +47,23 @@ export function StickerButton({ reportId }: { reportId: string }) {
       <button
         type="button"
         className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs"
-        onClick={() => void download()}
+        onClick={() => void openModal()}
         disabled={busy}
-        title={t('results.summaryImage')}
+        title={t('sticker.modalTitle')}
       >
-        <Icon name="download" size={14} />
-        {busy ? t('results.summaryImageBusy') : t('account.downloadSticker')}
+        <Icon name="share" size={14} />
+        {busy ? t('results.summaryImageBusy') : t('account.stickerShare')}
       </button>
       {error && <span className="mt-1 max-w-56 text-right text-[11px] text-[var(--bad)]">{error}</span>}
+      <StickerShareModal
+        open={open}
+        onClose={() => setOpen(false)}
+        report={report}
+        reportId={reportId}
+        passportUrl={passportUrl}
+        canActivatePassport={Boolean(onActivatePassport)}
+        onActivatePassport={onActivatePassport}
+      />
     </span>
   );
 }

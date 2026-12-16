@@ -24,6 +24,7 @@ export interface HeaderNav {
   signedIn: boolean;
   accountLabel?: string | null;
   shopEnabled?: boolean;
+  autoDetectEnabled?: boolean;
   cartCount?: number;
   onOpenCart?(): void;
   onSelectProfile?(profile: ProfileId | 'auto'): void;
@@ -183,6 +184,7 @@ export function Header({
   const siteTitle = branding.siteName || t('app.name');
   const cartCount = nav?.cartCount ?? 0;
   const shopEnabled = nav?.shopEnabled !== false;
+  const autoDetectEnabled = nav?.autoDetectEnabled !== false;
   const showAccountDropdown = Boolean(nav?.accounts || onLogout);
 
   const mobileDrawer =
@@ -241,17 +243,19 @@ export function Header({
                 </button>
                 {mobileVehiclesOpen && (
                   <div className="pl-2 space-y-1 border-l border-[var(--border)] ml-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        nav?.onSelectProfile?.('auto');
-                        navigate('/');
-                      }}
-                      className="w-full flex items-center gap-2.5 text-left rounded-[6px] px-2.5 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)]"
-                    >
-                      <VehicleBrandLogo id="auto" size="sm" />
-                      <span className="truncate">{t('prepare.vehicle.auto')}</span>
-                    </button>
+                    {autoDetectEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          nav?.onSelectProfile?.('auto');
+                          navigate('/');
+                        }}
+                        className="w-full flex items-center gap-2.5 text-left rounded-[6px] px-2.5 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)]"
+                      >
+                        <VehicleBrandLogo id="auto" size="sm" />
+                        <span className="truncate">{t('prepare.vehicle.auto')}</span>
+                      </button>
+                    )}
                     {PROFILES.map((p) => (
                       <button
                         key={p.id}
@@ -280,6 +284,17 @@ export function Header({
                   }`}
                 >
                   <span>{t('hero.howItWorks')}</span>
+                  <Icon name="arrowRight" size={15} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigate('/faq')}
+                  className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+                    nav?.path === '/faq' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+                  }`}
+                >
+                  <span>{t('faq.navLabel')}</span>
                   <Icon name="arrowRight" size={15} />
                 </button>
 
@@ -489,21 +504,23 @@ export function Header({
 
                 {openMenu === 'vehicles' && (
                   <div className="absolute left-0 top-full mt-2 w-80 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow)] z-40">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        nav?.onSelectProfile?.('auto');
-                        navigate('/');
-                      }}
-                      className="w-full flex items-center gap-2.5 text-left rounded-[6px] px-2.5 py-2 text-xs hover:bg-[var(--surface-2)] transition-colors"
-                    >
-                      <VehicleBrandLogo id="auto" size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
-                        <div className="text-[var(--text-3)] mt-0.5 truncate">Hyundai · Kia · VW · Mercedes · Nissan · OBD-II</div>
-                      </div>
-                    </button>
+                    {autoDetectEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          nav?.onSelectProfile?.('auto');
+                          navigate('/');
+                        }}
+                        className="w-full flex items-center gap-2.5 text-left rounded-[6px] px-2.5 py-2 text-xs hover:bg-[var(--surface-2)] transition-colors"
+                      >
+                        <VehicleBrandLogo id="auto" size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-[var(--text)] truncate">{t('prepare.vehicle.auto')}</div>
+                          <div className="text-[var(--text-3)] mt-0.5 truncate">Hyundai · Kia · VW · Mercedes · Nissan · OBD-II</div>
+                        </div>
+                      </button>
+                    )}
                     {PROFILES.map((p) => (
                       <button
                         key={p.id}
@@ -536,6 +553,18 @@ export function Header({
                 }`}
               >
                 {t('hero.howItWorks')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/faq')}
+                className={`py-1.5 text-sm whitespace-nowrap shrink-0 transition-colors ${
+                  nav?.path === '/faq'
+                    ? 'text-[var(--text)] font-semibold'
+                    : 'text-[var(--text-2)] font-medium hover:text-[var(--text)]'
+                }`}
+              >
+                {t('nav.faq')}
               </button>
             </nav>
           </div>
