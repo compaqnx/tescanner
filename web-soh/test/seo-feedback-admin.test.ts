@@ -25,6 +25,7 @@ describe('obfuscated admin routing', () => {
     process.env.STATIC_DIR = tmpDir;
 
     try {
+      expect(loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET, ADMIN_PASSWORD: PASSWORD, ADMIN_PATH: 'c@ntr0l' }).adminPath).toBe('/c@ntr0l');
       const config = loadConfig({
         NODE_ENV: 'test',
         SESSION_SECRET: SECRET,

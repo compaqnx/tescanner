@@ -149,11 +149,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     : null;
   if (smtp && !smtp.from) throw new Error('MAIL_FROM (or SMTP_USER) is required when SMTP_HOST is set.');
 
-  const rawAdminPath = parsed.ADMIN_PATH.trim().replace(/\/+$/, '');
-  const adminPath = rawAdminPath || (parsed.NODE_ENV === 'test' ? '/admin' : '/ops-7k9m2p');
-  if (!/^\/[a-zA-Z0-9_-]{4,64}$/.test(adminPath)) {
-    throw new Error('ADMIN_PATH must be a single path segment like /ops-7k9m2p (4-64 chars: letters, digits, _ or -).');
+  const trimmedAdminPath = parsed.ADMIN_PATH.trim().replace(/^\/+|\/+$/g, '');
+  const normalizedAdminPath = trimmedAdminPath ? `/${trimmedAdminPath}` : '';
+  const defaultAdminPath = parsed.NODE_ENV === 'test' ? '/admin' : '/ops-7k9m2p';
+  const adminPathCandidate = normalizedAdminPath || defaultAdminPath;
+  const adminPathValid = /^\/[a-zA-Z0-9_@-]{4,64}$/.test(adminPathCandidate);
+  if (!adminPathValid && production) {
+    throw new Error('ADMIN_PATH must be a single path segment like /ops-7k9m2p (4-64 chars: letters, digits, _, @ or -).');
   }
+  const adminPath = adminPathValid ? adminPathCandidate : defaultAdminPath;
   const reservedAdminPaths = new Set(['/api', '/shop', '/account', '/how-it-works', '/faq', '/gdpr', '/terms', '/assets', '/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt']);
   if (reservedAdminPaths.has(adminPath.toLowerCase())) {
     throw new Error(`ADMIN_PATH "${adminPath}" conflicts with a public route.`);

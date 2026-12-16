@@ -10,8 +10,9 @@ const key = 'certs/dev-key.pem';
 const https = existsSync(cert) && existsSync(key) ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
 const apiPort = process.env.API_PORT ?? '8787';
 
-const rawAdminPath = (process.env.ADMIN_PATH ?? '').trim().replace(/\/+$/, '');
-const adminPath = /^\/[a-zA-Z0-9_-]{4,64}$/.test(rawAdminPath) ? rawAdminPath : '/ops-7k9m2p';
+const trimmedAdminPath = (process.env.ADMIN_PATH ?? '').trim().replace(/^\/+|\/+$/g, '');
+const rawAdminPath = trimmedAdminPath ? `/${trimmedAdminPath}` : '';
+const adminPath = /^\/[a-zA-Z0-9_@-]{4,64}$/.test(rawAdminPath) ? rawAdminPath : '/ops-7k9m2p';
 const adminApiPath = adminPath === '/admin' ? '/api/admin' : `/api/_${adminPath.slice(1)}`;
 
 function adminDevPlugin(): Plugin {
