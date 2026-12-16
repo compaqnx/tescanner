@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ProfileId } from '../../shared/profiles';
+import { PROFILES, type ProfileId } from '../../shared/profiles';
 import type { Product, ShopCurrency, ShopPublicConfig } from '../../shared/shop';
 import { reportEvent } from '../api';
 import { usePreferences } from '../app/preferences';
@@ -16,6 +16,9 @@ const BAUD_RATES = [38400, 9600, 57600, 115200, 230400, 500000] as const;
 
 interface Props {
   compat: Compat;
+  profile: ProfileId | 'auto';
+  onProfile(profile: ProfileId | 'auto'): void;
+  autoDetectEnabled?: boolean;
   onConnected(transport: Transport, profileOverride?: ProfileId | 'auto'): void;
   onBack(): void;
   onOpenFaq?(): void;
@@ -28,6 +31,9 @@ interface Props {
 
 export function ConnectPanel({
   compat,
+  profile,
+  onProfile,
+  autoDetectEnabled = true,
   onConnected,
   onBack,
   onOpenFaq,
@@ -62,6 +68,29 @@ export function ConnectPanel({
 
   const bleReady = compat.bluetooth && compat.secure;
   const serialReady = compat.serial && compat.secure;
+
+  const renderVehicleSelect = (id: string) => (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-[var(--text-2)]" htmlFor={id}>
+        {t('prepare.vehicle')}
+      </label>
+      <select
+        id={id}
+        aria-label={t('prepare.vehicle')}
+        className="input-control !min-h-[38px] !py-1.5 text-sm"
+        value={profile}
+        onChange={(e) => onProfile(e.target.value as ProfileId | 'auto')}
+        disabled={busy}
+      >
+        {autoDetectEnabled && <option value="auto">{t('prepare.vehicle.auto')}</option>}
+        {PROFILES.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.make === 'Any' ? p.name : `${p.make} — ${p.name}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -123,15 +152,18 @@ export function ConnectPanel({
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn-base btn-primary w-full"
-            disabled={busy || !bleReady}
-            onClick={() => connect(() => WebBluetoothTransport.request(log))}
-          >
-            <Icon name="bluetooth" size={16} />
-            {t('connect.ble.action')}
-          </button>
+          <div className="space-y-2.5">
+            {renderVehicleSelect('connect-ble-vehicle')}
+            <button
+              type="button"
+              className="btn-base btn-primary w-full"
+              disabled={busy || !bleReady}
+              onClick={() => connect(() => WebBluetoothTransport.request(log))}
+            >
+              <Icon name="bluetooth" size={16} />
+              {t('connect.ble.action')}
+            </button>
+          </div>
         </div>
 
         {/* Option 2: USB / Bluetooth Classic Serial */}
@@ -154,6 +186,7 @@ export function ConnectPanel({
           </div>
 
           <div className="space-y-2.5">
+            {renderVehicleSelect('connect-serial-vehicle')}
             <div className="flex items-center gap-2.5">
               <label className="text-xs font-medium text-[var(--text-2)] whitespace-nowrap" htmlFor="baud">
                 {t('connect.baud')}
@@ -200,18 +233,24 @@ export function ConnectPanel({
           </div>
 
           <div className="space-y-2.5">
-            <select
-              aria-label={t('connect.demo.car')}
-              className="input-control !min-h-[38px] !py-1.5 text-sm"
-              value={demoCar}
-              onChange={(e) => setDemoCar(e.target.value as SimulatedCarId)}
-            >
-              {Object.entries(SIMULATED_CARS).map(([id, car]) => (
-                <option key={id} value={id}>
-                  {car.label}
-                </option>
-              ))}
-            </select>
+            <div className="space-y-1">
+              <label className="block text-xs font-medium text-[var(--text-2)]" htmlFor="connect-demo-vehicle">
+                {t('connect.demo.car')}
+              </label>
+              <select
+                id="connect-demo-vehicle"
+                aria-label={t('connect.demo.car')}
+                className="input-control !min-h-[38px] !py-1.5 text-sm"
+                value={demoCar}
+                onChange={(e) => setDemoCar(e.target.value as SimulatedCarId)}
+              >
+                {Object.entries(SIMULATED_CARS).map(([id, car]) => (
+                  <option key={id} value={id}>
+                    {car.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
               type="button"
               className="btn-base btn-primary w-full"

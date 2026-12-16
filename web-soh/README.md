@@ -1,4 +1,4 @@
-# TeScanner EV Health — browser battery SOH scanner
+# EVxScanner EV Health — browser battery SOH scanner
 
 A web app that reads an electric car's high-voltage battery data **directly from the
 browser** through an ELM327-compatible OBD adapter (vGate iCar / vLinker, OBDLink CX,
@@ -210,8 +210,8 @@ Configuration comes from environment variables or a `.env` file in `web-soh/`; s
 - **Behind a reverse proxy** (recommended): run on `127.0.0.1:8787` with `TRUST_PROXY=true`
   and let Caddy / nginx terminate TLS. Caddy example: `soh.example.com { reverse_proxy 127.0.0.1:8787 }`.
 - **Direct TLS**: set `TLS_CERT_FILE` and `TLS_KEY_FILE`, and `HOST=0.0.0.0`.
-- **Docker**: `docker build -t tescanner-web-soh .` then
-  `docker run -p 8787:8787 --env-file .env tescanner-web-soh` (behind a TLS proxy).
+- **Docker**: `docker build -t evxscanner-web-soh .` then
+  `docker run -p 8787:8787 --env-file .env evxscanner-web-soh` (behind a TLS proxy).
 
 Minimal production settings:
 

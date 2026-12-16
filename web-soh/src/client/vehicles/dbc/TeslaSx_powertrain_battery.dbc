@@ -6,7 +6,7 @@ BS_:
 
 BU_: BMS DI DIF DCDC THC GTW
 
-CM_ "Tescanner Model S/X (2012-2021, pre-Palladium) powertrain-bus database. Written for this project from publicly documented bit layouts (Scan My Tesla / CANBUS-Analyzer packet decoders, Battery-Emulator legacy BMS notes, cross-checked against the Model 3 DBC where IDs are shared). Signal names are project-specific (SX_ prefix). Fields marked VERIFY need confirmation on a real car.";
+CM_ "EVxScanner Model S/X (2012-2021, pre-Palladium) powertrain-bus database. Written for this project from publicly documented bit layouts (Scan My Tesla / CANBUS-Analyzer packet decoders, Battery-Emulator legacy BMS notes, cross-checked against the Model 3 DBC where IDs are shared). Signal names are project-specific (SX_ prefix). Fields marked VERIFY need confirmation on a real car.";
 
 BO_ 258 BMS_hvBusStatus: 8 BMS
  SG_ SX_packVoltage : 0|16@1+ (0.01,0) [0|500] "V" Vector__XXX

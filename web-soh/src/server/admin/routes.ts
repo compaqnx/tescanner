@@ -383,7 +383,7 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         audit(request, 'Exported web-soh source ZIP');
         return reply
           .header('Content-Type', 'application/zip')
-          .header('Content-Disposition', 'attachment; filename="tescanner-web-soh-updated.zip"')
+          .header('Content-Disposition', 'attachment; filename="evxscanner-web-soh-updated.zip"')
           .send(archive);
       });
 

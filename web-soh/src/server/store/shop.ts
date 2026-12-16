@@ -87,7 +87,7 @@ const INITIAL_PRODUCTS: Array<z.infer<typeof ProductCreateSchema> & { id: string
     title: 'EV Pro BLE 5.0 OBD-II Adapter',
     subtitle: 'Web Bluetooth · iOS Bluefy & Android · Hyundai / Kia / VW / Nissan',
     description:
-      'Dual-mode Bluetooth Low Energy diagnostic dongle tuned for fast ISO-TP battery pack polling without dropouts. Tested directly with TeScanner in Chrome, Edge, and Bluefy on iOS.',
+      'Dual-mode Bluetooth Low Energy diagnostic dongle tuned for fast ISO-TP battery pack polling without dropouts. Tested directly with EVxScanner in Chrome, Edge, and Bluefy on iOS.',
     category: 'adapters',
     priceCents: 6900,
     currency: 'EUR',
@@ -223,7 +223,12 @@ export class ShopStore {
 
   private seedOnce(): void {
     const seeded = this.db.prepare("SELECT value FROM settings WHERE key = 'shop_seeded'").get() as { value: string } | undefined;
-    if (seeded) return;
+    if (seeded) {
+      this.db
+        .prepare("UPDATE products SET description = REPLACE(description, 'TeScanner', 'EVxScanner') WHERE description LIKE '%TeScanner%'")
+        .run();
+      return;
+    }
     const count = (this.db.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number }).n;
     const now = Date.now();
     this.db.exec('BEGIN');

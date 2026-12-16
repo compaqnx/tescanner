@@ -1,5 +1,5 @@
 {
-  "name": "tescanner-web-soh",
+  "name": "evxscanner-web-soh",
   "version": "0.1.0",
   "private": true,
   "description": "Browser-based EV battery state-of-health scanner (Web Bluetooth / Web Serial OBD adapters) with a secured PDF report service.",

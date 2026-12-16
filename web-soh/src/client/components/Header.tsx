@@ -20,6 +20,7 @@ export const HEADER_LOCALES: Array<{ id: Locale; label: string }> = [
 export interface HeaderNav {
   path: string;
   go(path: string): void;
+  onGoHome?(): void;
   accounts: boolean;
   signedIn: boolean;
   accountLabel?: string | null;
@@ -191,6 +192,16 @@ export function Header({
     nav?.go(target);
   };
 
+  const navigateHome = () => {
+    setMobileOpen(false);
+    setOpenMenu(null);
+    if (nav?.onGoHome) {
+      nav.onGoHome();
+    } else {
+      nav?.go('/');
+    }
+  };
+
   const siteTitle = branding.siteName || t('app.name');
   const cartCount = nav?.cartCount ?? 0;
   const shopEnabled = nav?.shopEnabled !== false;
@@ -213,10 +224,14 @@ export function Header({
             />
             <div className="relative z-10 ml-auto flex h-full w-full max-w-xs flex-col bg-[var(--surface)] border-l border-[var(--border)] p-5 shadow-2xl space-y-5 overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
-                <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={navigateHome}
+                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer hover:opacity-85 transition-opacity"
+                >
                   <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
                   <span className="font-[var(--font-display)] text-base font-bold text-[var(--text)] truncate">{siteTitle}</span>
-                </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setMobileOpen(false)}
@@ -233,7 +248,7 @@ export function Header({
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('/')}
+                  onClick={navigateHome}
                   className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
                     nav?.path === '/' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
                   }`}
@@ -478,8 +493,8 @@ export function Header({
           <div className="flex items-center gap-6 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 min-w-0 max-w-[230px]"
+              onClick={navigateHome}
+              className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 min-w-0 max-w-[230px] cursor-pointer hover:opacity-85 transition-opacity"
             >
               <BrandMark siteName={siteTitle} logoDataUrl={branding.logoDataUrl} />
               <span className="font-[var(--font-display)] text-[17px] font-bold tracking-[-0.03em] text-[var(--text)] truncate">

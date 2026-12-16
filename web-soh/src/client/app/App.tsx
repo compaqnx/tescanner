@@ -354,9 +354,18 @@ export function App() {
   const accountLabel = session.user ? session.user.name || session.user.email : session.code?.label ?? null;
   const shopEnabled = session.shopEnabled !== false;
 
+  const goHome = () => {
+    if (step === 'scan' || step === 'results' || scan.state) {
+      scan.reset();
+    }
+    setStep('prepare');
+    go('/');
+  };
+
   const nav = {
     path,
     go,
+    onGoHome: goHome,
     accounts: session.accounts.enabled,
     signedIn: Boolean(session.user),
     accountLabel,
@@ -729,6 +738,12 @@ export function App() {
             {step === 'connect' && (
               <ConnectPanel
                 compat={compat}
+                profile={profile}
+                onProfile={(next) => {
+                  setProfile(next === 'auto' && !autoDetectEnabled ? PROFILES[0].id : next);
+                  setCapacity(null);
+                }}
+                autoDetectEnabled={autoDetectEnabled}
                 onConnected={onConnected}
                 onBack={() => setStep('prepare')}
                 onOpenFaq={() => go('/faq#troubleshooting')}

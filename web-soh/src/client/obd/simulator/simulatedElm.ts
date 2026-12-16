@@ -164,7 +164,7 @@ export class SimulatedElm327 implements Transport {
       this.receiveFilter = null;
       this.reply(['', 'ELM327 v1.5'], original);
     } else if (at === 'I') this.reply(['ELM327 v1.5'], original);
-    else if (at === '@1') this.reply(['TeScanner virtual adapter'], original);
+    else if (at === '@1') this.reply(['EVxScanner virtual adapter'], original);
     else if (at === 'RV') this.reply(['12.6V'], original);
     else if (at === 'DP') this.reply(['ISO 15765-4 (CAN 11/500)'], original);
     else if (at === 'DPN') this.reply(['6'], original);

@@ -13,7 +13,7 @@ const altNames = [
   { type: 7, ip: '127.0.0.1' },
   ...ips.map((ip) => ({ type: 7, ip })),
 ];
-const pems = await selfsigned.generate([{ name: 'commonName', value: 'tescanner-dev' }], {
+const pems = await selfsigned.generate([{ name: 'commonName', value: 'evxscanner-dev' }], {
   days: 365,
   keySize: 2048,
   algorithm: 'sha256',
