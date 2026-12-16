@@ -33,8 +33,65 @@ export interface HeaderNav {
 
 type OpenMenu = 'vehicles' | 'shop' | 'account' | null;
 
-export function PreferencesDropdown({ align = 'right' }: { align?: 'left' | 'right' }) {
+export function PreferencesControls() {
   const { t, theme, setTheme, locale, setLocale } = usePreferences();
+
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
+          {t('common.language')}
+        </div>
+        <div className="grid grid-cols-2 gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={t('common.language')}>
+          {HEADER_LOCALES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={locale === item.id}
+              onClick={() => setLocale(item.id)}
+              className={`py-1.5 text-xs font-semibold rounded-[4px] transition-colors ${
+                locale === item.id
+                  ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs'
+                  : 'text-[var(--text-2)] hover:text-[var(--text)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="h-px bg-[var(--border)]" />
+
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
+          {t('common.theme')}
+        </div>
+        <div className="grid grid-cols-3 gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={t('common.theme')}>
+          {HEADER_THEMES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={theme === item.id}
+              onClick={() => setTheme(item.id)}
+              className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 text-[11px] font-semibold rounded-[4px] transition-colors ${
+                theme === item.id
+                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                  : 'text-[var(--text-2)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Icon name={item.icon} size={13} />
+              <span className="truncate">{t(item.key)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PreferencesDropdown({ align = 'right' }: { align?: 'left' | 'right' }) {
+  const { t, theme, locale } = usePreferences();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -73,58 +130,11 @@ export function PreferencesDropdown({ align = 'right' }: { align?: 'left' | 'rig
 
       {open && (
         <div
-          className={`absolute top-full mt-2 w-60 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow)] z-40 space-y-3 ${
+          className={`absolute top-full mt-2 w-60 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow)] z-40 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
-              {t('common.language')}
-            </div>
-            <div className="grid grid-cols-2 gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={t('common.language')}>
-              {HEADER_LOCALES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={locale === item.id}
-                  onClick={() => setLocale(item.id)}
-                  className={`py-1.5 text-xs font-semibold rounded-[4px] transition-colors ${
-                    locale === item.id
-                      ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs'
-                      : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="h-px bg-[var(--border)]" />
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
-              {t('common.theme')}
-            </div>
-            <div className="grid grid-cols-3 gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label={t('common.theme')}>
-              {HEADER_THEMES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={theme === item.id}
-                  onClick={() => setTheme(item.id)}
-                  className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 text-[11px] font-semibold rounded-[4px] transition-colors ${
-                    theme === item.id
-                      ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                      : 'text-[var(--text-2)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <Icon name={item.icon} size={13} />
-                  <span className="truncate">{t(item.key)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <PreferencesControls />
         </div>
       )}
     </div>
@@ -478,18 +488,6 @@ export function Header({
             </button>
 
             <nav className="hidden xl:flex items-center gap-5 shrink-0" aria-label={t('nav.scanner')}>
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className={`py-1.5 text-sm whitespace-nowrap shrink-0 transition-colors ${
-                  nav?.path === '/'
-                    ? 'text-[var(--text)] font-semibold'
-                    : 'text-[var(--text-2)] font-medium hover:text-[var(--text)]'
-                }`}
-              >
-                {t('nav.scanner')}
-              </button>
-
               {/* Vehicles dropdown */}
               <div className="relative">
                 <button
@@ -624,70 +622,77 @@ export function Header({
               </div>
             )}
 
-            <PreferencesDropdown />
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={openMenu === 'account'}
+                onClick={() => setOpenMenu((m) => (m === 'account' ? null : 'account'))}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  nav?.path === '/account'
+                    ? 'border-[var(--text)] bg-[var(--surface-2)] text-[var(--text)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <Icon name="user" size={14} className="text-[var(--text-2)]" />
+                <span className="max-w-[130px] truncate">
+                  {nav?.signedIn
+                    ? nav.accountLabel || t('nav.account')
+                    : nav?.accounts
+                      ? t('account.signIn')
+                      : nav?.accountLabel || t('nav.account')}
+                </span>
+                <span className="text-[var(--text-3)]" aria-hidden="true">·</span>
+                <span className="mono">{locale.toUpperCase()}</span>
+                <Icon name="chevronDown" size={13} className={`text-[var(--text-2)] transition-transform duration-150 ${openMenu === 'account' ? 'rotate-180' : ''}`} />
+              </button>
 
-            {showAccountDropdown && (
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-expanded={openMenu === 'account'}
-                  onClick={() => setOpenMenu((m) => (m === 'account' ? null : 'account'))}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    nav?.path === '/account'
-                      ? 'border-[var(--text)] bg-[var(--surface-2)] text-[var(--text)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--border-strong)]'
-                  }`}
-                >
-                  <Icon name="user" size={14} className="text-[var(--text-2)]" />
-                  <span className="max-w-[130px] truncate">
-                    {nav?.signedIn
-                      ? nav.accountLabel || t('nav.account')
-                      : nav?.accounts
-                        ? t('account.signIn')
-                        : nav?.accountLabel || t('nav.account')}
-                  </span>
-                  <Icon name="chevronDown" size={13} className={`text-[var(--text-2)] transition-transform duration-150 ${openMenu === 'account' ? 'rotate-180' : ''}`} />
-                </button>
+              {openMenu === 'account' && (
+                <div className="absolute right-0 top-full mt-2 w-64 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow)] z-40 space-y-2">
+                  {nav?.accountLabel && (
+                    <div className="px-2 py-1 text-xs text-[var(--text-3)] truncate border-b border-[var(--border)]">
+                      {nav.accountLabel}
+                    </div>
+                  )}
 
-                {openMenu === 'account' && (
-                  <div className="absolute right-0 top-full mt-2 w-56 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow)] z-40">
-                    {nav?.accountLabel && (
-                      <div className="px-3 py-1.5 text-xs text-[var(--text-3)] truncate border-b border-[var(--border)] mb-1">
-                        {nav.accountLabel}
-                      </div>
-                    )}
+                  {nav?.accounts && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/account')}
+                      className="w-full flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] text-left transition-colors"
+                    >
+                      <Icon name="user" size={14} className="text-[var(--text-2)]" />
+                      <span>{nav.signedIn ? t('nav.account') : t('account.signIn')}</span>
+                    </button>
+                  )}
 
-                    {nav?.accounts && (
+                  {nav?.accounts && <div className="h-px bg-[var(--border)]" />}
+
+                  <div className="px-1 py-0.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)] mb-2">
+                      {t('nav.preferences')}
+                    </div>
+                    <PreferencesControls />
+                  </div>
+
+                  {onLogout && (
+                    <>
+                      <div className="h-px bg-[var(--border)]" />
                       <button
                         type="button"
-                        onClick={() => navigate('/account')}
-                        className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] text-left transition-colors"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          onLogout();
+                        }}
+                        className="w-full flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-xs font-semibold text-[var(--bad)] hover:bg-[var(--bad-soft)] text-left transition-colors"
                       >
-                        <Icon name="user" size={14} className="text-[var(--text-2)]" />
-                        <span>{nav.signedIn ? t('nav.account') : t('account.signIn')}</span>
+                        <Icon name="logout" size={14} />
+                        <span>{t('auth.logout')}</span>
                       </button>
-                    )}
-
-                    {onLogout && (
-                      <>
-                        {nav?.accounts && <div className="my-1 h-px bg-[var(--border)]" />}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            onLogout();
-                          }}
-                          className="w-full flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-xs font-semibold text-[var(--bad)] hover:bg-[var(--bad-soft)] text-left transition-colors"
-                        >
-                          <Icon name="logout" size={14} />
-                          <span>{t('auth.logout')}</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
             {nav?.onStartDemo && (
               <button

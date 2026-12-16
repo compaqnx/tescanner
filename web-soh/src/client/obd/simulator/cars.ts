@@ -3,6 +3,7 @@
  * byte layouts the real drivers decode, filled with plausible values for a
  * used car (a few years old, mild degradation, one slightly weak cell).
  */
+import type { ProfileId } from '../../../shared/profiles';
 import { negative, obdResponder, PayloadBuilder, type SimCar } from './simulatedElm';
 
 /** Deterministic pseudo-random sequence so demo results are stable. */
@@ -291,9 +292,9 @@ export function simulatedSmartEq(): SimCar {
 }
 
 export const SIMULATED_CARS = {
-  kona: { label: 'Hyundai Kona Electric 64 kWh', create: simulatedKona },
-  leaf: { label: 'Nissan Leaf 40 kWh (ZE1)', create: simulatedLeaf },
-  meb: { label: 'Volkswagen ID.3 Pro S (MEB, 77 kWh)', create: simulatedMeb },
-  smartEq: { label: 'smart EQ fortwo (453)', create: simulatedSmartEq },
+  kona: { label: 'Hyundai Kona Electric 64 kWh', profile: 'hyundai-kia' as ProfileId, create: simulatedKona },
+  leaf: { label: 'Nissan Leaf 40 kWh (ZE1)', profile: 'nissan-leaf' as ProfileId, create: simulatedLeaf },
+  meb: { label: 'Volkswagen ID.3 Pro S (MEB, 77 kWh)', profile: 'vw-ev' as ProfileId, create: simulatedMeb },
+  smartEq: { label: 'smart EQ fortwo (453)', profile: 'smart' as ProfileId, create: simulatedSmartEq },
 } as const;
 export type SimulatedCarId = keyof typeof SIMULATED_CARS;

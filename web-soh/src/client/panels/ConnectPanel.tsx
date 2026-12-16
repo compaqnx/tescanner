@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import type { ProfileId } from '../../shared/profiles';
+import type { Product, ShopCurrency, ShopPublicConfig } from '../../shared/shop';
 import { reportEvent } from '../api';
 import { usePreferences } from '../app/preferences';
+import { HardwareGuide } from '../components/HardwareGuide';
 import { Banner, Icon, StatusText } from '../components/ui';
 import { SIMULATED_CARS, type SimulatedCarId } from '../obd/simulator/cars';
 import { SimulatedElm327 } from '../obd/simulator/simulatedElm';
@@ -13,12 +16,27 @@ const BAUD_RATES = [38400, 9600, 57600, 115200, 230400, 500000] as const;
 
 interface Props {
   compat: Compat;
-  onConnected(transport: Transport): void;
+  onConnected(transport: Transport, profileOverride?: ProfileId | 'auto'): void;
   onBack(): void;
   onOpenFaq?(): void;
+  shopEnabled?: boolean;
+  onOpenShop?(): void;
+  products?: Product[];
+  currency?: ShopCurrency;
+  shopConfig?: ShopPublicConfig | null;
 }
 
-export function ConnectPanel({ compat, onConnected, onBack, onOpenFaq }: Props) {
+export function ConnectPanel({
+  compat,
+  onConnected,
+  onBack,
+  onOpenFaq,
+  shopEnabled = true,
+  onOpenShop,
+  products,
+  currency,
+  shopConfig,
+}: Props) {
   const { t } = usePreferences();
   const [baud, setBaud] = useState<number>(38400);
   const [demoCar, setDemoCar] = useState<SimulatedCarId>('kona');
@@ -26,11 +44,11 @@ export function ConnectPanel({ compat, onConnected, onBack, onOpenFaq }: Props) 
   const [error, setError] = useState<string | null>(null);
   const log = () => undefined;
 
-  const connect = async (open: () => Promise<Transport>) => {
+  const connect = async (open: () => Promise<Transport>, profileOverride?: ProfileId | 'auto') => {
     setBusy(true);
     setError(null);
     try {
-      onConnected(await open());
+      onConnected(await open(), profileOverride);
     } catch (e) {
       if (!(e instanceof TransportError && e.code === 'cancelled')) {
         const message = e instanceof Error ? e.message : String(e);
@@ -198,7 +216,10 @@ export function ConnectPanel({ compat, onConnected, onBack, onOpenFaq }: Props) 
               type="button"
               className="btn-base btn-primary w-full"
               disabled={busy}
-              onClick={() => connect(async () => new SimulatedElm327(SIMULATED_CARS[demoCar].create()))}
+              onClick={() => {
+                const car = SIMULATED_CARS[demoCar];
+                void connect(async () => new SimulatedElm327(car.create()), car.profile);
+              }}
             >
               <Icon name="play" size={16} />
               {t('connect.demo.action')}
@@ -206,6 +227,15 @@ export function ConnectPanel({ compat, onConnected, onBack, onOpenFaq }: Props) 
           </div>
         </div>
       </div>
+
+      <HardwareGuide
+        mode="full"
+        shopEnabled={shopEnabled}
+        onOpenShop={onOpenShop}
+        products={products}
+        currency={currency}
+        shopConfig={shopConfig}
+      />
 
       <div>
         <button type="button" className="btn-base btn-secondary" onClick={onBack} disabled={busy}>

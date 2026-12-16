@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import { usePreferences } from '../app/preferences';
+import { HardwareGuide } from '../components/HardwareGuide';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
 import { VehicleBrandLogo } from '../components/VehicleBrandLogo';
 
@@ -34,6 +35,8 @@ interface Props {
   onCapacity(capacity: number | null): void;
   onContinue(): void;
   autoDetectEnabled?: boolean;
+  shopEnabled?: boolean;
+  onOpenShop?(): void;
 }
 
 export function PreparePanel({
@@ -44,6 +47,8 @@ export function PreparePanel({
   onCapacity,
   onContinue,
   autoDetectEnabled = true,
+  shopEnabled = true,
+  onOpenShop,
 }: Props) {
   const { t, locale } = usePreferences();
   const info = profile === 'auto' ? undefined : getProfileInfo(profile);
@@ -55,12 +60,16 @@ export function PreparePanel({
   const [checklistOpen, setChecklistOpen] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches,
   );
+  const [compatOpen, setCompatOpen] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches,
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 1023px)');
     const onChange = (event: MediaQueryListEvent) => {
       setChecklistOpen(!event.matches);
+      setCompatOpen(!event.matches);
     };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
@@ -114,29 +123,68 @@ export function PreparePanel({
           </div>
         </Card>
 
-        <Card title={t('compat.title')} icon="globe">
-          <ul className="divide-y divide-[var(--border)]">
-            {(
-              [
-                ['compat.secure', compat.secure],
-                ['compat.bluetooth', compat.bluetooth],
-                ['compat.serial', compat.serial],
-                ['compat.wakeLock', compat.wakeLock],
-              ] as Array<[MessageKey, boolean]>
-            ).map(([key, ok]) => (
-              <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
-                <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
-                <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
-              </li>
-            ))}
-          </ul>
+        <Card
+          title={t('compat.title')}
+          subtitle={!compatOpen ? t(usable ? 'compat.verdictReady' : 'compat.verdictIssue') : undefined}
+          icon="globe"
+          collapsed={!compatOpen}
+          actions={
+            <div className="flex items-center gap-2">
+              {!compatOpen && (
+                <span
+                  data-testid="compat-verdict-icon"
+                  data-verdict={usable ? 'ready' : 'issue'}
+                  title={t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-[6px] border ${
+                    usable
+                      ? 'border-[color-mix(in_srgb,var(--good)_35%,transparent)] bg-[var(--good-soft)] text-[var(--good)]'
+                      : 'border-[color-mix(in_srgb,var(--bad)_35%,transparent)] bg-[var(--bad-soft)] text-[var(--bad)]'
+                  }`}
+                >
+                  <Icon name={usable ? 'check' : 'alert'} size={15} />
+                  <span className="sr-only">{t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}</span>
+                </span>
+              )}
+              <button
+                type="button"
+                aria-expanded={compatOpen}
+                aria-controls="prepare-compat-body"
+                aria-label={t('compat.toggleLabel')}
+                onClick={() => setCompatOpen((v) => !v)}
+                className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] transition-colors"
+              >
+                <span>{t(compatOpen ? 'common.hide' : 'common.show')}</span>
+                <Icon name="chevronDown" size={14} className={`transition-transform duration-150 ${compatOpen ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+          }
+        >
+          <div id="prepare-compat-body">
+            <ul className="divide-y divide-[var(--border)]">
+              {(
+                [
+                  ['compat.secure', compat.secure],
+                  ['compat.bluetooth', compat.bluetooth],
+                  ['compat.serial', compat.serial],
+                  ['compat.wakeLock', compat.wakeLock],
+                ] as Array<[MessageKey, boolean]>
+              ).map(([key, ok]) => (
+                <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+                  <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
+                  <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
+                </li>
+              ))}
+            </ul>
 
-          {!usable && (
-            <Banner kind="warn" icon="alert" className="mt-4">
-              {compat.ios ? t('compat.ios') : t('compat.unsupported')}
-            </Banner>
-          )}
+            {!usable && (
+              <Banner kind="warn" icon="alert" className="mt-4">
+                {compat.ios ? t('compat.ios') : t('compat.unsupported')}
+              </Banner>
+            )}
+          </div>
         </Card>
+
+        <HardwareGuide mode="compact" shopEnabled={shopEnabled} onOpenShop={onOpenShop} />
       </div>
 
       {/* Right column: Vehicle profile & pack configuration */}

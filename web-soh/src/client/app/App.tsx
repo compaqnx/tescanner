@@ -330,9 +330,15 @@ export function App() {
     </div>
   ) : null;
 
-  const onConnected = (transport: Transport) => {
+  const onConnected = (transport: Transport, profileOverride?: ProfileId | 'auto') => {
+    const effectiveProfile = profileOverride ?? profile;
+    const effectiveCapacity = profileOverride !== undefined ? undefined : (capacity ?? undefined);
+    if (profileOverride !== undefined) {
+      setProfile(profileOverride);
+      setCapacity(null);
+    }
     setStep('scan');
-    scan.start(transport, { locale, profile, userCapacityKwh: capacity ?? undefined });
+    scan.start(transport, { locale, profile: effectiveProfile, userCapacityKwh: effectiveCapacity });
   };
 
   const autoDetectEnabled = session.autoDetectVehicle !== false;
@@ -340,6 +346,7 @@ export function App() {
   const startDemoScan = () => {
     const demoProfile: ProfileId | 'auto' = autoDetectEnabled ? 'auto' : 'hyundai-kia';
     setProfile(demoProfile);
+    setCapacity(null);
     setStep('scan');
     scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), { locale, profile: demoProfile });
   };
@@ -715,6 +722,8 @@ export function App() {
                 onCapacity={setCapacity}
                 onContinue={() => setStep('connect')}
                 autoDetectEnabled={autoDetectEnabled}
+                shopEnabled={shopEnabled}
+                onOpenShop={() => go('/shop')}
               />
             )}
             {step === 'connect' && (
@@ -723,6 +732,11 @@ export function App() {
                 onConnected={onConnected}
                 onBack={() => setStep('prepare')}
                 onOpenFaq={() => go('/faq#troubleshooting')}
+                shopEnabled={shopEnabled}
+                onOpenShop={() => go('/shop')}
+                products={products}
+                currency={shopCurrency}
+                shopConfig={shopConfig}
               />
             )}
             {step === 'scan' && scan.state && (

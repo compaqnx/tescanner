@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assess } from '../src/shared/health';
 import { ScanReportSchema } from '../src/shared/report';
-import { simulatedKona, simulatedLeaf } from '../src/client/obd/simulator/cars';
+import { SIMULATED_CARS, simulatedKona, simulatedLeaf } from '../src/client/obd/simulator/cars';
 import { SimulatedElm327 } from '../src/client/obd/simulator/simulatedElm';
 import { ScanSession } from '../src/client/session/scanSession';
 
@@ -89,5 +89,19 @@ describe('full scan against the simulator', () => {
     expect(state.phase).toBe('done');
     expect(report.meta.profileId).toBe('hyundai-kia');
     expect(report.cellVoltages).toHaveLength(98);
+  });
+
+  it('completes demo scans cleanly for every SIMULATED_CARS entry using its mapped profile', async () => {
+    for (const car of Object.values(SIMULATED_CARS)) {
+      const session = new ScanSession(new SimulatedElm327(car.create(), 0), { locale: 'en', profile: car.profile });
+      const report = await session.run();
+      const state = session.getState();
+      expect(state.phase, `${car.label} failed: ${state.error ?? ''}`).toBe('done');
+      expect(report.meta.profileId).toBe(car.profile);
+      expect(report.cellVoltages.length).toBeGreaterThanOrEqual(96);
+      const health = assess(report);
+      expect(health.sohPct).not.toBeNull();
+      expect(ScanReportSchema.safeParse(report).success).toBe(true);
+    }
   });
 });
