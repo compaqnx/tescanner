@@ -13,7 +13,7 @@ import { decodeByd } from '../src/client/vehicles/byd';
 import { decodeFiat, decodeFiatA029 } from '../src/client/vehicles/fiat';
 import { decodeFord } from '../src/client/vehicles/ford';
 import { decodeMg } from '../src/client/vehicles/mg';
-import { decodeRenaultCell, decodeRenaultLbc, renaultCellDid } from '../src/client/vehicles/renault';
+import { decodeObdPercent, decodeRenaultCell, decodeRenaultLbc, renaultCellDid } from '../src/client/vehicles/renault';
 import { decodeEcmp } from '../src/client/vehicles/stellantis';
 import { mebReferenceKwh } from '../src/client/vehicles/vw';
 import { assess } from '../src/shared/health';
@@ -146,6 +146,27 @@ describe('full scans of the new profiles', () => {
     expect(health.sohPct).toBeCloseTo(94.12, 3);
     expect(health.cells?.minNo).toBe(21);
   }, 30_000);
+
+  it('Dacia Spring with a silent battery controller (real 2023 car): SOH from 29-bit OBD 0x5B / 0xB2', async () => {
+    const { report, state } = await scan(simulatedSpring({ lbc: false }));
+    expect(state.phase).toBe('done');
+    expect(report.vehicle.model).toBe('Spring');
+    expect(report.battery.sohPct).toBeCloseTo(94.1, 5);
+    expect(report.battery.socDisplayPct).toBeCloseTo(63.5, 5);
+    expect(report.cellVoltages.filter((v) => v > 0)).toHaveLength(0);
+    expect(report.vehicle.nominalCapacityKwh).toBe(26.8);
+    expect(report.notes.join(' ')).toMatch(/standard OBD readings/);
+    expect(state.log.map((l) => l.text).join('\n')).toMatch(/LBC 1003/);
+    const health = assess(report);
+    expect(health.sohSource).toBe('bms');
+    expect(health.sohPct).toBeCloseTo(94.1, 3);
+  }, 30_000);
+
+  it('decodes the standard OBD percentage PIDs (A × 100 / 255)', () => {
+    expect(decodeObdPercent(bytes('41B2F0'), 0xb2)).toBeCloseTo(94.1, 5);
+    expect(decodeObdPercent(bytes('415BFF'), 0x5b)).toBe(100);
+    expect(decodeObdPercent(bytes('415BFF'), 0xb2)).toBeUndefined();
+  });
 
   it('Peugeot e-208', async () => {
     const { report, state } = await scan(simulatedEcmp());

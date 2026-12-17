@@ -275,11 +275,17 @@ export class Elm327 {
   }
 
   /** Addresses one ECU: request header, receive filter and flow-control header. */
-  async setTarget(ecu: EcuAddress | 'functional'): Promise<void> {
-    const key = ecu === 'functional' ? 'functional' : `${ecu.tx}:${ecu.rx}`;
+  async setTarget(ecu: EcuAddress | 'functional' | 'functional29'): Promise<void> {
+    const key = typeof ecu === 'string' ? ecu : `${ecu.tx}:${ecu.rx}`;
     if (this.target === key) return;
     if (ecu === 'functional') {
       await this.at('ATSH7DF');
+      await this.at('ATAR');
+      await this.at('ATFCSM0');
+    } else if (ecu === 'functional29') {
+      // ISO 15765-4 29-bit functional address 0x18DB33F1 (needs ATSP7).
+      await this.at('ATCP18');
+      await this.at('ATSHDB33F1');
       await this.at('ATAR');
       await this.at('ATFCSM0');
     } else if ((ecu.idBits ?? 11) === 29) {
@@ -315,12 +321,25 @@ export class Elm327 {
     return this.pickResponse(lines, requestHex, ecu.idBits ?? 11, ecu.rx);
   }
 
-  /** OBD-II functional (broadcast 0x7DF) request; returns the first ECU's answer. */
-  async obdRequest(requestHex: string, timeoutMs = 3000): Promise<Uint8Array> {
+  /**
+   * OBD-II functional request (11-bit 0x7DF, or 29-bit 0x18DB33F1 under
+   * protocol 7); returns the first ECU's answer.
+   */
+  async obdRequest(requestHex: string, timeoutMs = 3000, idBits: 11 | 29 = 11): Promise<Uint8Array> {
     await this.setFormatting(true);
-    await this.setTarget('functional');
+    await this.setTarget(idBits === 29 ? 'functional29' : 'functional');
     const lines = await this.command(requestHex, timeoutMs);
-    return this.pickResponse(lines, requestHex, 11);
+    return this.pickResponse(lines, requestHex, idBits);
+  }
+
+  /**
+   * ATST: how long the adapter waits for an ECU before answering NO DATA
+   * (default ~200 ms). Slow or sleeping controllers need longer; undefined
+   * restores the default.
+   */
+  async setResponseTimeout(ms?: number): Promise<void> {
+    const value = ms === undefined ? 0x32 : Math.min(255, Math.max(1, Math.round(ms / 4.096)));
+    await this.at(`ATST${value.toString(16).toUpperCase().padStart(2, '0')}`);
   }
 
   private pickResponse(lines: string[], requestHex: string, idBits: 11 | 29, rx?: number): Uint8Array {

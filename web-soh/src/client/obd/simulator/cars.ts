@@ -306,8 +306,12 @@ function udsResponder(table: Record<number, () => Uint8Array>): (request: Uint8A
   };
 }
 
-/** A Dacia Spring with 94.12 % SOH (battery controller's own value) and 72 cells. */
-export function simulatedSpring(): SimCar {
+/**
+ * A Dacia Spring with 94.12 % SOH (battery controller's own value) and 72
+ * cells. With `lbc: false` the battery controller stays silent, like a real
+ * 2023 Spring did: only the standard 29-bit OBD PIDs 0x5B / 0xB2 answer.
+ */
+export function simulatedSpring(options: { lbc?: boolean } = {}): SimCar {
   const rand = wobble(41);
   const cells = Array.from({ length: 72 }, (_, i) => 3.752 + rand() * 0.006 - (i === 20 ? 0.014 : 0));
   const table: Record<number, () => Uint8Array> = {
@@ -331,11 +335,21 @@ export function simulatedSpring(): SimCar {
     label: 'Dacia Spring',
     ecus: [
       { tx: 0x7e0, rx: 0x7e8, respond: obdResponder({ vin: 'UU1DBG004NU123456', pids: { 0x42: [0x32, 0xc8] } }) },
-      { tx: 0x18dadbf1, rx: 0x18daf1db, respond: udsResponder(table) },
-      { tx: 0x18dadaf1, rx: 0x18daf1da, respond: udsResponder({ 0x2002: () => uds(0x2002, 2).u16(3, 65 * 50).build() }) },
+      ...(options.lbc === false ? [] : [{ tx: 0x18dadbf1, rx: 0x18daf1db, respond: udsResponder(table) }]),
+      {
+        tx: 0x18dadaf1,
+        rx: 0x18daf1da,
+        respond: (request: Uint8Array) =>
+          request[0] === 0x01
+            ? springObd(request)
+            : udsResponder({ 0x2002: () => uds(0x2002, 2).u16(3, 65 * 50).build() })(request),
+      },
     ],
   };
 }
+
+/** 29-bit mode 01: 0x5B SoC 63.5 % and 0xB2 SOH 94.1 % (A × 100 / 255). */
+const springObd = obdResponder({ vin: 'UU1DBG004NU123456', pids: { 0x5b: [162], 0xb2: [240] } });
 
 /** A Peugeot e-208 (e-CMP) with 94.5 % SOH. */
 export function simulatedEcmp(): SimCar {

@@ -24,7 +24,7 @@ import type { EcuAddress } from '../obd/elm327';
 import { assignDefined, Bytes, scale } from './bytes';
 import { readDtcs, readStandardObd, readVin } from './obd2';
 import type { ScanContext, VehicleDriver } from './types';
-import { inRange, readDid, setReference, trimZeros } from './uds';
+import { inRange, isFatal, readDid, setReference, trimZeros } from './uds';
 
 export const RENAULT_LBC: EcuAddress = { tx: 0x18dadbf1, rx: 0x18daf1db, idBits: 29 };
 export const RENAULT_EVC: EcuAddress = { tx: 0x18dadaf1, rx: 0x18daf1da, idBits: 29 };
@@ -84,6 +84,36 @@ export function decodeRenaultCell(payload: Uint8Array): number | undefined {
   return inRange(scale(new Bytes(payload).u16(3), 1 / 1024), 1.5, 4.5);
 }
 
+/**
+ * Standard mode-01 percentage PIDs sent to the 29-bit functional address:
+ * 0x5B (EV battery remaining, i.e. charge level) and 0xB2 (battery state of
+ * health), both A × 100 / 255. A real 2023 Dacia Spring left the battery
+ * controller's own address silent; these are what the open-source
+ * springwatch-elm327-evcc reads from a Spring. Exported for tests.
+ */
+export function decodeObdPercent(payload: Uint8Array, pid: number): number | undefined {
+  if (payload[0] !== 0x41 || payload[1] !== pid || payload.length < 3) return undefined;
+  return Math.round((payload[2]! * 1000) / 255) / 10;
+}
+
+async function readObd29(ctx: ScanContext): Promise<{ socPct?: number; sohPct?: number }> {
+  const out: { socPct?: number; sohPct?: number } = {};
+  for (const [pid, key] of [
+    [0x5b, 'socPct'],
+    [0xb2, 'sohPct'],
+  ] as const) {
+    const cmd = `01${pid.toString(16).toUpperCase()}`;
+    try {
+      const value = decodeObdPercent(await ctx.elm.obdRequest(cmd, 3000, 29), pid);
+      if (value !== undefined) out[key] = value;
+    } catch (error) {
+      if (isFatal(error)) throw error;
+      ctx.log(`${cmd} (29-bit): ${(error as Error).message}`);
+    }
+  }
+  return out;
+}
+
 function makeFromVin(vin: string | undefined): string {
   if (vin?.startsWith('UU1')) return 'Dacia';
   if (vin?.startsWith('VF1')) return 'Renault';
@@ -109,11 +139,48 @@ export const renaultDriver: VehicleDriver = {
     ctx.step('battery');
     await ctx.elm.setProtocol('7');
     const read = (did: number, timeoutMs?: number) => readDid(ctx, RENAULT_LBC, did, timeoutMs);
-    const soh = await read(0x9003, 5000);
+    const obd = await readObd29(ctx);
+    if (obd.socPct !== undefined || obd.sohPct !== undefined) {
+      ctx.log(`29-bit OBD: charge ${obd.socPct ?? '—'} %, SOH ${obd.sohPct ?? '—'} %`);
+    }
+    // The controller may be slow to wake (the adapter's default 200 ms gave
+    // NO DATA on a real Spring), and some answer only in the extended session.
+    await ctx.elm.setResponseTimeout(1000);
+    let soh = await read(0x9003, 5000);
     if (!soh) {
-      ctx.note(
-        'Renault: the battery controller did not answer. Switch the car on (dashboard lit), and note that the ZOE built before 2019 (ZE20 / ZE40) is not supported yet.',
-      );
+      try {
+        await ctx.elm.request(RENAULT_LBC, '1003', 3000);
+        ctx.log('LBC: extended diagnostic session opened, retrying');
+        soh = await read(0x9003, 5000);
+      } catch (error) {
+        if (isFatal(error)) throw error;
+        ctx.log(`LBC 1003: ${(error as Error).message}`);
+      }
+    }
+    await ctx.elm.setResponseTimeout();
+    const modelName = () =>
+      report.vehicle.make === 'Dacia' ? 'Spring' : report.vehicle.make === 'Renault' ? 'ZOE (2019+)' : 'ZOE (2019+) / Spring';
+    const reference = () => (report.vehicle.make === 'Dacia' ? 26.8 : report.vehicle.make === 'Renault' ? 52 : undefined);
+    if (!soh) {
+      if (obd.sohPct !== undefined || obd.socPct !== undefined) {
+        // Only the standard OBD values: SOH and charge level in 0.4 % steps.
+        const sohPct = inRange(obd.sohPct, 30, 100);
+        assignDefined(report.battery, {
+          sohPct,
+          sohSource: sohPct !== undefined ? 'bms' : undefined,
+          socDisplayPct: inRange(obd.socPct, 0, 100),
+        });
+        report.vehicle.model = modelName();
+        setReference(ctx, reference());
+        ctx.note(
+          'The battery controller did not answer its diagnostic address; SOH and charge level come from the standard OBD readings. Cell voltages, temperatures and counters are not available.',
+        );
+      } else {
+        ctx.note(
+          'Renault: the battery controller did not answer. Switch the car on (dashboard lit), and note that the ZOE built before 2019 (ZE20 / ZE40) is not supported yet.',
+        );
+      }
+      ctx.update();
       ctx.step('dtc');
       await ctx.elm.setProtocol('6');
       await readDtcs(ctx);
@@ -133,7 +200,8 @@ export const renaultDriver: VehicleDriver = {
     // The vehicle controller's charge level is the one the dashboard shows.
     const evc = await readDid(ctx, RENAULT_EVC, 0x2002);
     const display = evc ? inRange(scale(new Bytes(evc).u16(3), 1 / 50), 0, 100) : undefined;
-    if (display !== undefined) report.battery.socDisplayPct = display;
+    const displayPct = display ?? inRange(obd.socPct, 0, 100);
+    if (displayPct !== undefined) report.battery.socDisplayPct = displayPct;
     ctx.update();
 
     ctx.step('cells');
@@ -162,9 +230,8 @@ export const renaultDriver: VehicleDriver = {
     }
 
     // The controller reports SOH itself; the capacity is only for the report.
-    report.vehicle.model =
-      report.vehicle.make === 'Dacia' ? 'Spring' : report.vehicle.make === 'Renault' ? 'ZOE (2019+)' : 'ZOE (2019+) / Spring';
-    setReference(ctx, report.vehicle.make === 'Dacia' ? 26.8 : report.vehicle.make === 'Renault' ? 52 : undefined);
+    report.vehicle.model = modelName();
+    setReference(ctx, reference());
     ctx.update();
 
     ctx.step('dtc');

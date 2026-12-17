@@ -91,3 +91,19 @@ describe('Tesla Model 3/Y isolation resistance', () => {
     expect(teslaIsolationKohm(new Map([['BMS_isolationResistance', 10230], ['BMS_hvState', 3]]))).toBeUndefined();
   });
 });
+
+describe('Tesla Model 3/Y displayed SoC', () => {
+  it('uses the screen value (0x33A UI_SOC), not the BMS estimate (real car: screen 40 %, SOCUI292 43.6 %)', () => {
+    const values = new Map<string, number>();
+    feed(REAL.soc292, values);
+    const report = emptyReport('en', 'tesla-3y', 'ble');
+    applyTeslaSignals('tesla-3y', values, report);
+    expect(report.battery.socDisplayPct).toBeCloseTo(43.6, 1);
+    // UI_SOC = 40 at bits 48-54
+    decode(0x33a, '00 00 00 00 00 00 28 00', values);
+    expect(values.get('UI_SOC')).toBe(40);
+    applyTeslaSignals('tesla-3y', values, report);
+    expect(report.battery.socDisplayPct).toBe(40);
+    expect(report.battery.socBmsPct).toBeCloseTo(46.8, 1);
+  });
+});

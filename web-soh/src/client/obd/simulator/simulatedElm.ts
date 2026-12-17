@@ -142,13 +142,17 @@ export class SimulatedElm327 implements Transport {
     }
     const request = Uint8Array.from(command.match(/.{2}/g)!, (pair) => Number.parseInt(pair, 16));
     const functional = this.header === 0x7df;
+    // 29-bit functional (0x18DB33F1): every 29-bit ECU hears it, and like a
+    // real one stays silent instead of answering "not supported".
+    const functional29 = this.header === 0x18db33f1;
     const ecus = this.car.ecus.filter((ecu) =>
-      functional ? ecu.tx >= 0x7e0 && ecu.tx <= 0x7e7 : ecu.tx === this.header,
+      functional ? ecu.tx >= 0x7e0 && ecu.tx <= 0x7e7 : functional29 ? ecu.tx > 0x7ff : ecu.tx === this.header,
     );
     const lines: string[] = [];
     for (const ecu of ecus) {
       if (this.receiveFilter !== null && ecu.rx !== this.receiveFilter) continue;
       const response = ecu.respond(request);
+      if (functional29 && response?.[0] === 0x7f) continue;
       if (response) lines.push(...this.isoTp(ecu.rx, response));
     }
     this.reply(lines.length ? lines : ['NO DATA'], original);

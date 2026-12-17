@@ -139,6 +139,7 @@ const SPECS: Record<TeslaModel, TeslaSpec> = {
       ...ENERGY_SIGNALS,
       'BattBeginningOfLifeEnergy292',
       'SOCUI292',
+      'UI_SOC',
       'SOCave292',
       'BattVoltage132',
       'SmoothBattCurrent132',
@@ -252,7 +253,11 @@ export function applyTeslaSignals(
       battery.energyRemainingKwh = energy.remainingKwh;
       set(battery, 'energyBufferKwh', energy.bufferKwh);
     }
-    set(battery, 'socDisplayPct', v('SOCUI292'));
+    // What the screen shows is computed by the UI computer (0x33A UI_SOC);
+    // the BMS's own SOCUI292 can read a few points higher (a real Model 3 at
+    // 6 °C: screen 40 %, SOCUI292 43.6 %), so it is only the fallback.
+    const uiSoc = v('UI_SOC');
+    set(battery, 'socDisplayPct', uiSoc !== undefined && uiSoc > 0 && uiSoc <= 100 ? uiSoc : v('SOCUI292'));
     set(battery, 'socBmsPct', v('SOCave292'));
     set(battery, 'packVoltageV', v('BattVoltage132'));
     set(battery, 'packCurrentA', v('SmoothBattCurrent132'));
@@ -395,6 +400,7 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
       if (missing().length) ctx.log(`Not seen: ${missing().join(', ')}`);
       if (model === 'tesla-3y') {
         const energy = resolveEnergyStatus(values);
+        ctx.log(`SoC: screen (UI_SOC) ${values.get('UI_SOC') ?? '—'} %, BMS UI ${values.get('SOCUI292') ?? '—'} %, BMS average ${values.get('SOCave292') ?? '—'} %`);
         ctx.log(
           energy
             ? `0x352 layout: ${energy.layout}; nominal full ${energy.fullKwh} kWh, remaining ${energy.remainingKwh} kWh`
