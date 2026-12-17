@@ -13,6 +13,115 @@ import type { ScanContext, VehicleDriver } from './types';
 
 type TeslaModel = 'tesla-3y' | 'tesla-sx';
 
+/**
+ * Model 3/Y 0x352 (BMS_energyStatus) comes in two layouts:
+ * - legacy (early firmware): 11-bit fields at 0.1 kWh, no multiplexer, as
+ *   Model3CAN.dbc describes;
+ * - multiplexed (newer firmware, onyx-m2 DBC 2021.24): a 2-bit index in bits
+ *   0-1. Index 0 carries nominal full / nominal remaining as 16-bit values at
+ *   0.02 kWh from bit 16; index 1 the energy buffer (16 bits at 0.01 kWh).
+ * Reading a multiplexed frame with the legacy layout gives nonsense (a real
+ * Model 3 read as 153.6 kWh remaining and no SOH), so each frame is decoded
+ * both ways and resolveEnergyStatus() keeps the layout that agrees with the
+ * BMS SoC from 0x292.
+ */
+export const ENERGY_STATUS_ID = 0x352;
+const ENERGY_SIGNALS = ['E352_muxFull', 'E352_muxRemaining', 'E352_muxBuffer'];
+
+function bitsLe(data: Uint8Array, start: number, length: number): number {
+  let value = 0;
+  for (let i = 0; i < length; i += 1) {
+    const bit = start + i;
+    value += (((data[bit >> 3] ?? 0) >> (bit & 7)) & 1) * 2 ** i;
+  }
+  return value;
+}
+
+/** Decodes one 0x352 frame both ways into `values`. Exported for tests. */
+export function readEnergyStatus(data: Uint8Array, values: Map<string, number>): void {
+  if (data.length < 8) return;
+  const legacyFull = bitsLe(data, 0, 11);
+  const legacyRemaining = bitsLe(data, 11, 11);
+  const legacyBuffer = bitsLe(data, 55, 8);
+  if (legacyFull !== 2047) values.set('E352_legacyFull', legacyFull / 10);
+  if (legacyRemaining !== 2047) values.set('E352_legacyRemaining', legacyRemaining / 10);
+  if (legacyBuffer !== 255) values.set('E352_legacyBuffer', legacyBuffer / 10);
+  const index = bitsLe(data, 0, 2);
+  if (index === 0) {
+    values.set('E352_muxFull', bitsLe(data, 16, 16) * 0.02);
+    values.set('E352_muxRemaining', bitsLe(data, 32, 16) * 0.02);
+  } else if (index === 1) {
+    values.set('E352_muxBuffer', bitsLe(data, 16, 16) * 0.01);
+  }
+}
+
+export interface EnergyStatus {
+  layout: 'legacy' | 'multiplexed';
+  fullKwh: number;
+  remainingKwh: number;
+  bufferKwh?: number;
+}
+
+/** remaining / full must match the BMS SoC (0x292) within this many points. */
+const SOC_TOLERANCE_PCT = 6;
+
+/**
+ * Picks the 0x352 layout whose values are a plausible pack (35-105 kWh, the
+ * remaining energy fitting in it) and, when the BMS SoC is known, agree with
+ * it. Two plausible layouts and no SoC to choose between them: nothing,
+ * rather than a guess.
+ */
+export function resolveEnergyStatus(values: Map<string, number>): EnergyStatus | undefined {
+  const soc = values.get('SOCave292');
+  const socKnown = soc !== undefined && soc > 0 && soc <= 100;
+  const check = (full?: number, remaining?: number) =>
+    full !== undefined &&
+    remaining !== undefined &&
+    full >= 35 &&
+    full <= 105 &&
+    remaining <= full + 0.5 &&
+    (!socKnown || Math.abs((remaining / full) * 100 - soc!) <= SOC_TOLERANCE_PCT);
+  const muxFull = values.get('E352_muxFull');
+  const muxRemaining = values.get('E352_muxRemaining');
+  const legacyFull = values.get('E352_legacyFull');
+  const legacyRemaining = values.get('E352_legacyRemaining');
+  const mux = check(muxFull, muxRemaining);
+  const legacy = check(legacyFull, legacyRemaining);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  if (mux && !legacy) {
+    const buffer = values.get('E352_muxBuffer');
+    return {
+      layout: 'multiplexed',
+      fullKwh: round2(muxFull!),
+      remainingKwh: round2(muxRemaining!),
+      bufferKwh: buffer !== undefined && buffer > 0 && buffer <= 10 ? round2(buffer) : undefined,
+    };
+  }
+  if (legacy && !mux) {
+    const buffer = values.get('E352_legacyBuffer');
+    return {
+      layout: 'legacy',
+      fullKwh: legacyFull!,
+      remainingKwh: legacyRemaining!,
+      bufferKwh: buffer !== undefined && buffer <= 10 ? buffer : undefined,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Isolation resistance is measured only while the high-voltage bus is up: a
+ * parked car reports HV_DOWN (BMS_hvState 0) with the field at 0, which means
+ * "not measured", not a short to the body. Raw 1023 (10230 kΩ) is SNA.
+ */
+export function teslaIsolationKohm(values: Map<string, number>): number | undefined {
+  const isolation = values.get('BMS_isolationResistance');
+  const hvState = values.get('BMS_hvState');
+  if (isolation === undefined || isolation <= 0 || isolation >= 10230) return undefined;
+  if (hvState === 0 || hvState === 2) return undefined;
+  return isolation;
+}
+
 interface TeslaSpec {
   load: () => Promise<string>;
   /** Signals the summary needs (ids to listen to are derived from the DBC). */
@@ -26,9 +135,8 @@ const SPECS: Record<TeslaModel, TeslaSpec> = {
   'tesla-3y': {
     load: () => import('./dbc/Model3CAN.dbc?raw').then((m) => m.default),
     summary: [
-      'BMS_nominalFullPackEnergy',
-      'BMS_nominalEnergyRemaining',
-      'BMS_energyBuffer',
+      // 0x352 is decoded by readEnergyStatus (two layouts exist), not the DBC.
+      ...ENERGY_SIGNALS,
       'BattBeginningOfLifeEnergy292',
       'SOCUI292',
       'SOCave292',
@@ -135,9 +243,15 @@ export function applyTeslaSignals(
   if (populated.length) report.cellVoltages = populated;
 
   if (model === 'tesla-3y') {
-    set(battery, 'nominalFullKwh', v('BMS_nominalFullPackEnergy'));
-    set(battery, 'energyRemainingKwh', v('BMS_nominalEnergyRemaining'));
-    set(battery, 'energyBufferKwh', v('BMS_energyBuffer'));
+    const energy = resolveEnergyStatus(values);
+    delete battery.nominalFullKwh;
+    delete battery.energyRemainingKwh;
+    delete battery.energyBufferKwh;
+    if (energy) {
+      battery.nominalFullKwh = energy.fullKwh;
+      battery.energyRemainingKwh = energy.remainingKwh;
+      set(battery, 'energyBufferKwh', energy.bufferKwh);
+    }
     set(battery, 'socDisplayPct', v('SOCUI292'));
     set(battery, 'socBmsPct', v('SOCave292'));
     set(battery, 'packVoltageV', v('BattVoltage132'));
@@ -148,7 +262,9 @@ export function applyTeslaSignals(
     set(battery, 'cellVoltageMinNo', v('BattBrickVoltageMinNum332'));
     set(battery, 'tempMaxC', v('BattBrickTempMax332'));
     set(battery, 'tempMinC', v('BattBrickTempMin332'));
-    set(battery, 'isolationKohm', v('BMS_isolationResistance'));
+    const isolation = teslaIsolationKohm(values);
+    if (isolation === undefined) delete battery.isolationKohm;
+    else battery.isolationKohm = isolation;
     set(counters, 'chargedKwh', v('TotalChargeKWh3D2'));
     set(counters, 'dischargedKwh', v('TotalDischargeKWh3D2'));
     set(counters, 'acChargedKwh', v('BMS_acChargerKwhTotal'));
@@ -157,7 +273,7 @@ export function applyTeslaSignals(
     // the same label on different packs): used only when plausible, and the
     // operator's choice wins.
     const bol = v('BattBeginningOfLifeEnergy292');
-    const full = v('BMS_nominalFullPackEnergy');
+    const full = energy?.fullKwh;
     const bolPlausible = bol !== undefined && bol >= 45 && bol <= 102 && (full === undefined || (full / bol >= 0.6 && full / bol <= 1.06));
     if (bolPlausible && !userCapacityKwh) {
       vehicle.nominalCapacityKwh = bol;
@@ -232,14 +348,22 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
       const db = await loadDb(model);
       const values = new Map<string, number>();
       const onFrame = (frame: Parameters<typeof decodeCanFrame>[0]) => {
+        if (model === 'tesla-3y' && frame.id === ENERGY_STATUS_ID) {
+          readEnergyStatus(frame.data, values);
+          return;
+        }
         for (const signal of decodeCanFrame(frame, db)) values.set(signal.signalName, signal.value);
       };
-      const summaryIds = Array.from(
-        new Set(spec.summary.flatMap((name) => db.signalsByName[name]?.map((entry) => entry.messageId) ?? [])),
-      ).filter((id) => !spec.cellMessageIds.includes(id));
+      const idsOf = (name: string) =>
+        ENERGY_SIGNALS.includes(name) ? [ENERGY_STATUS_ID] : (db.signalsByName[name]?.map((entry) => entry.messageId) ?? []);
+      const summaryIds = Array.from(new Set(spec.summary.flatMap(idsOf))).filter((id) => !spec.cellMessageIds.includes(id));
       ctx.log(`Listening to ${summaryIds.length} CAN ids: ${summaryIds.map((id) => id.toString(16)).join(' ')}`);
 
-      const missing = () => spec.summary.filter((name) => !values.has(name));
+      // A legacy 0x352 has no multiplexer: once it resolves, the multiplexed
+      // names are not waited for.
+      const legacyEnergy = () => model === 'tesla-3y' && resolveEnergyStatus(values)?.layout === 'legacy';
+      const missing = () =>
+        spec.summary.filter((name) => !values.has(name) && !(ENERGY_SIGNALS.includes(name) && legacyEnergy()));
       await ctx.elm.monitor(summaryIds, onFrame, {
         dwellMs: 350,
         rounds: 4,
@@ -258,20 +382,31 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
       // and alternate; the battery odometer is sent rarely): listen to just
       // those ids for longer instead of skipping them.
       if (missing().length) {
-        const slowIds = Array.from(
-          new Set(missing().flatMap((name) => db.signalsByName[name]?.map((entry) => entry.messageId) ?? [])),
-        ).filter((id) => !spec.cellMessageIds.includes(id));
-        const pending = new Set(missing());
-        ctx.log(`Waiting for slow messages: ${[...pending].join(', ')}`);
+        const slowIds = Array.from(new Set(missing().flatMap(idsOf))).filter((id) => !spec.cellMessageIds.includes(id));
+        ctx.log(`Waiting for slow messages: ${missing().join(', ')}`);
         await ctx.elm.monitor(slowIds, onFrame, {
           dwellMs: 1500,
-          rounds: 3,
-          until: () => [...pending].every((name) => values.has(name)),
+          rounds: 4,
+          until: () => missing().length === 0,
         });
         applyTeslaSignals(model, values, ctx.report, ctx.options.userCapacityKwh);
         ctx.update();
       }
       if (missing().length) ctx.log(`Not seen: ${missing().join(', ')}`);
+      if (model === 'tesla-3y') {
+        const energy = resolveEnergyStatus(values);
+        ctx.log(
+          energy
+            ? `0x352 layout: ${energy.layout}; nominal full ${energy.fullKwh} kWh, remaining ${energy.remainingKwh} kWh`
+            : `0x352 gave no plausible full-pack energy: ${[...values].filter(([k]) => k.startsWith('E352_')).map(([k, x]) => `${k}=${x.toFixed(2)}`).join(' ') || 'no frame'}`,
+        );
+        if (!energy) {
+          ctx.note('The BMS energy message (0x352) gave no usable full-pack energy, so SOH cannot be calculated. Wake the car (open the app or a door) and scan again.');
+        }
+        if (values.has('BMS_isolationResistance') && ctx.report.battery.isolationKohm === undefined) {
+          ctx.note('Isolation resistance is measured only with the high-voltage system on; the car reported it as not measured (HV off), so it is not rated.');
+        }
+      }
 
       ctx.step('cells');
       let lastCount = -1;
