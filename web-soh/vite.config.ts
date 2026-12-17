@@ -81,8 +81,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['admin.html'],
-        navigateFallback: '/index.html',
+        globIgnores: ['admin.html', 'assets/aistudio/**', 'downloads/**'],
+        navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/p\//, /^\/ops-/, /^\/admin/, /^\/robots\.txt$/, /^\/sitemap\.xml$/, /^\/llms/],
       },
       devOptions: {

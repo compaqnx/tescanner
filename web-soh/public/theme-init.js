@@ -39,4 +39,16 @@
     document.documentElement.dataset.theme = 'light';
     document.documentElement.classList.remove('dark');
   }
+  try {
+    window.__evxInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      window.__evxInstallPrompt = event;
+      window.dispatchEvent(new Event('evx:install-prompt-ready'));
+    });
+    window.addEventListener('appinstalled', function () {
+      window.__evxInstallPrompt = null;
+      window.dispatchEvent(new Event('evx:app-installed'));
+    });
+  } catch (e) {}
 })();

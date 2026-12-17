@@ -1,13 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePreferences } from '../app/preferences';
 import { usePwaInstall } from '../app/usePwaInstall';
 import { Icon } from './ui';
 
+type ToastState = 'installing' | 'installed' | null;
+
 export function MobileShortcutButton() {
   const { t, branding } = usePreferences();
   const { isInstalled, isIos, canNativePrompt, triggerInstall } = usePwaInstall();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [toast, setToast] = useState<ToastState>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const showToast = (next: ToastState, durationMs = 4500) => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setToast(next);
+    if (next) {
+      timerRef.current = window.setTimeout(() => {
+        setToast(null);
+        timerRef.current = null;
+      }, durationMs);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!guideOpen) return;
@@ -18,17 +39,56 @@ export function MobileShortcutButton() {
     return () => document.removeEventListener('keydown', onKey);
   }, [guideOpen]);
 
-  if (isInstalled) return null;
+  if (isInstalled && toast !== 'installed') return null;
 
   const siteTitle = branding.siteName || t('app.name');
 
-  const handlePress = async () => {
+  const handlePress = () => {
+    showToast('installing', 5000);
     if (canNativePrompt) {
-      const outcome = await triggerInstall();
-      if (outcome === 'accepted') return;
+      // Trigger the browser native install prompt synchronously in the tap handler
+      void triggerInstall().then((outcome) => {
+        if (outcome === 'accepted') {
+          showToast('installed', 5000);
+        } else if (outcome === 'unavailable') {
+          setToast(null);
+          setGuideOpen(true);
+        } else {
+          setToast(null);
+        }
+      });
+      return;
     }
     setGuideOpen(true);
   };
+
+  const notification =
+    toast && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-[95] flex items-center gap-3 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-3 shadow-2xl"
+          >
+            <img
+              src="/pwa-192x192.png"
+              alt={siteTitle}
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0 rounded-[8px] border border-[var(--border)]"
+            />
+            <div className="min-w-0 flex-1 text-xs font-semibold text-[var(--text)] leading-snug">
+              {toast === 'installed' ? t('pwa.installedNotice') : t('pwa.installingNotice')}
+            </div>
+            <Icon
+              name={toast === 'installed' ? 'check' : 'download'}
+              size={16}
+              className={toast === 'installed' ? 'text-[var(--good)] shrink-0' : 'text-[var(--accent)] shrink-0'}
+            />
+          </div>,
+          document.body,
+        )
+      : null;
 
   const modal =
     guideOpen && typeof document !== 'undefined'
@@ -73,8 +133,14 @@ export function MobileShortcutButton() {
                 <button
                   type="button"
                   onClick={() => {
+                    showToast('installing', 5000);
                     void triggerInstall().then((res) => {
-                      if (res === 'accepted') setGuideOpen(false);
+                      if (res === 'accepted') {
+                        showToast('installed', 5000);
+                        setGuideOpen(false);
+                      } else {
+                        setToast(null);
+                      }
                     });
                   }}
                   className="btn-base btn-primary w-full"
@@ -133,31 +199,34 @@ export function MobileShortcutButton() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void handlePress()}
-        aria-label={t('pwa.shortcutAria')}
-        title={t('pwa.shortcutAria')}
-        className="inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="text-[var(--accent)] shrink-0"
-          aria-hidden="true"
+      {!isInstalled && (
+        <button
+          type="button"
+          onClick={handlePress}
+          aria-label={t('pwa.shortcutAria')}
+          title={t('pwa.shortcutAria')}
+          className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors"
         >
-          <rect x="6" y="2" width="12" height="20" rx="2.5" />
-          <path d="M12 8v6M9 11h6" />
-          <path d="M11 18.5h2" />
-        </svg>
-        <span className="hidden min-[410px]:inline whitespace-nowrap">{t('pwa.shortcutAction')}</span>
-      </button>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-[var(--accent)] shrink-0"
+            aria-hidden="true"
+          >
+            <rect x="6" y="2" width="12" height="20" rx="2.5" />
+            <path d="M12 8v6M9 11h6" />
+            <path d="M11 18.5h2" />
+          </svg>
+          <span className="hidden min-[360px]:inline whitespace-nowrap">{t('pwa.shortcutAction')}</span>
+        </button>
+      )}
+      {notification}
       {modal}
     </>
   );
