@@ -43,18 +43,18 @@ export function StickerButton({
   };
 
   return (
-    <span className="inline-flex flex-col items-end">
+    <span className="inline-flex flex-col items-start sm:items-end max-w-full">
       <button
         type="button"
-        className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs"
+        className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs max-w-full !whitespace-normal"
         onClick={() => void openModal()}
         disabled={busy}
         title={t('sticker.modalTitle')}
       >
         <Icon name="share" size={14} />
-        {busy ? t('results.summaryImageBusy') : t('account.stickerShare')}
+        <span>{busy ? t('results.summaryImageBusy') : t('account.stickerShare')}</span>
       </button>
-      {error && <span className="mt-1 max-w-56 text-right text-[11px] text-[var(--bad)]">{error}</span>}
+      {error && <span className="mt-1 max-w-56 text-left sm:text-right text-[11px] text-[var(--bad)]">{error}</span>}
       <StickerShareModal
         open={open}
         onClose={() => setOpen(false)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
 import { formatMoney, type Order, type OrderItem, type OrderStatus } from '../../shared/shop';
@@ -31,13 +31,49 @@ import { usePreferences } from '../app/preferences';
 import { PassportLink } from '../components/PassportLink';
 import { CarHistory } from './CarHistory';
 import { StickerButton } from './StickerButton';
-import { Banner, Card, Icon, StatusText } from '../components/ui';
+import { Banner, Card, Icon, StatusText, UserAvatar } from '../components/ui';
 import { messageFor, SignIn, type SignInMode } from './SignIn';
 
 type Tab = 'cars' | 'passports' | 'orders' | 'settings';
 
 const carName = (car: { make: string | null; model: string | null; year: number | null }, fallback: string): string =>
   [car.make, car.model, car.year].filter(Boolean).join(' ') || fallback;
+
+async function resizeAvatarFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('invalid image');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('load failed'));
+      el.src = url;
+    });
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) throw new Error('empty image');
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas unavailable');
+    const side = Math.min(w, h);
+    const sx = (w - side) / 2;
+    const sy = (h - side) / 2;
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+    const webp = canvas.toDataURL('image/webp', 0.85);
+    if (webp.startsWith('data:image/webp') && webp.length <= 170_000) return webp;
+    const jpeg = canvas.toDataURL('image/jpeg', 0.82);
+    if (jpeg.length <= 170_000) return jpeg;
+    const compact = canvas.toDataURL('image/jpeg', 0.68);
+    if (compact.length <= 170_000) return compact;
+    throw new Error('image too large');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 export function AccountPage({
   session,
@@ -67,6 +103,8 @@ export function AccountPage({
   const [orders, setOrders] = useState<Order[]>([]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const user = session.user;
 
   const reload = useCallback(async () => {
@@ -158,17 +196,74 @@ export function AccountPage({
     { id: 'settings', key: 'account.settings', icon: 'gear' },
   ];
 
+  const handleAvatarFile = async (file: File) => {
+    setAvatarBusy(true);
+    setError(null);
+    try {
+      const dataUrl = await resizeAvatarFile(file);
+      const result = await updateProfile({ avatarUrl: dataUrl });
+      onUser(result.user);
+      setNotice('account.saved');
+    } catch {
+      setError(t('account.avatarError'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    setAvatarBusy(true);
+    setError(null);
+    try {
+      const result = await updateProfile({ avatarUrl: null });
+      onUser(result.user);
+      setNotice('account.saved');
+    } catch (problem) {
+      setError(messageFor(problem, t, session.accounts.passwordMinLength));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void handleAvatarFile(file);
+        }}
+      />
+
       <section className="surface-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl sm:text-2xl font-bold text-[var(--text)] truncate">{user.name || user.email}</h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-2)]">
-            {user.name && <span className="truncate">{user.email}</span>}
-            {user.name && <span aria-hidden="true">·</span>}
-            <StatusText tone={user.emailVerified ? 'good' : 'watch'}>
-              {t(user.emailVerified ? 'account.verified' : 'account.unverified')}
-            </StatusText>
+        <div className="flex items-center gap-4 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={avatarBusy}
+            aria-label={t('account.avatarChange')}
+            title={t('account.avatarChange')}
+            className="relative group shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <UserAvatar src={user.avatarUrl} name={user.name || user.email} size="lg" className="transition-opacity group-hover:opacity-90" />
+            <span className="absolute -bottom-0.5 -right-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-xs group-hover:border-[var(--accent)] group-hover:text-[var(--accent)] transition-colors">
+              <Icon name="camera" size={12} />
+            </span>
+          </button>
+
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--text)] truncate">{user.name || user.email}</h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-2)]">
+              {user.name && <span className="truncate max-w-full">{user.email}</span>}
+              {user.name && <span aria-hidden="true">·</span>}
+              <StatusText tone={user.emailVerified ? 'good' : 'watch'}>
+                {t(user.emailVerified ? 'account.verified' : 'account.unverified')}
+              </StatusText>
+            </div>
           </div>
         </div>
 
@@ -305,6 +400,9 @@ export function AccountPage({
         <SettingsTab
           user={user}
           session={session}
+          avatarBusy={avatarBusy}
+          onPickAvatar={() => avatarInputRef.current?.click()}
+          onRemoveAvatar={() => void handleAvatarRemove()}
           onUser={onUser}
           onError={setError}
           onNotice={setNotice}
@@ -362,6 +460,15 @@ function CarsTab({
   const { t, locale } = usePreferences();
   const [sharing, setSharing] = useState<CarRow | null>(null);
   const [history, setHistory] = useState<CarRow | null>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!history) return;
+    const raf = requestAnimationFrame(() => {
+      historyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [history?.latestReportId]);
 
   if (reports.length === 0) {
     return (
@@ -372,7 +479,7 @@ function CarsTab({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       <Card title={t('account.cars')} icon="car">
         <div className="divide-y divide-[var(--border)]">
           {cars.map((car) => {
@@ -384,11 +491,18 @@ function CarsTab({
                   .map((r) => r.soh as number)
               : [];
             return (
-              <div key={`${car.vin ?? ''}-${car.lastAt}`} className="flex flex-wrap items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
-                <div className="min-w-0 space-y-1">
-                  <div className="font-semibold text-[var(--text)]">{carName(car, t('results.vehicle'))}</div>
+              <div key={`${car.vin ?? ''}-${car.lastAt}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="font-semibold text-[var(--text)] min-w-0 break-words">{carName(car, t('results.vehicle'))}</div>
+                    {car.soh !== null && (
+                      <span className="sm:hidden text-base font-bold mono text-[var(--accent)] shrink-0 tabular-nums">
+                        {formatNumber(locale, car.soh, 1)}%
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-[var(--text-2)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    {car.vin && <span className="mono">{car.vin}</span>}
+                    {car.vin && <span className="mono break-all">{car.vin}</span>}
                     {car.vin && <span aria-hidden="true">·</span>}
                     <span>{t('account.scans', { n: car.scans })}</span>
                     <span aria-hidden="true">·</span>
@@ -396,35 +510,45 @@ function CarsTab({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto sm:justify-end">
                   {carSeries.length >= 2 && (
                     <div className="hidden sm:flex items-center gap-2" title={t('account.sohTrend')}>
                       <SohSparkline values={carSeries} />
                     </div>
                   )}
                   {car.soh !== null && (
-                    <span className="text-lg font-bold mono text-[var(--accent)]">{formatNumber(locale, car.soh, 1)}%</span>
+                    <span className="hidden sm:inline text-lg font-bold mono text-[var(--accent)] tabular-nums">
+                      {formatNumber(locale, car.soh, 1)}%
+                    </span>
                   )}
                   {car.scans >= 2 && (
                     <button
                       type="button"
-                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs"
+                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs max-w-full !whitespace-normal text-center"
                       aria-pressed={history?.latestReportId === car.latestReportId}
                       onClick={() => setHistory(history?.latestReportId === car.latestReportId ? null : car)}
                     >
                       <Icon name="chart" size={14} />
-                      {t('history.button')}
+                      <span>{t('history.button')}</span>
                     </button>
                   )}
                   {liveLinkFor(car, passports) ? (
-                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)]" onClick={onManage}>
+                    <button
+                      type="button"
+                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)] max-w-full !whitespace-normal text-center"
+                      onClick={onManage}
+                    >
                       <Icon name="check" size={14} />
-                      {t('passport.manage')}
+                      <span>{t('passport.manage')}</span>
                     </button>
                   ) : (
-                    <button type="button" className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs" onClick={() => setSharing(car)}>
+                    <button
+                      type="button"
+                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs max-w-full !whitespace-normal text-center"
+                      onClick={() => setSharing(car)}
+                    >
                       <Icon name="external" size={14} />
-                      {t('passport.create')}
+                      <span>{t('passport.create')}</span>
                     </button>
                   )}
                 </div>
@@ -435,12 +559,14 @@ function CarsTab({
       </Card>
 
       {history && (
-        <CarHistory
-          key={history.latestReportId}
-          reportId={history.latestReportId}
-          carName={carName(history, t('results.vehicle'))}
-          onClose={() => setHistory(null)}
-        />
+        <div ref={historyRef} className="scroll-mt-20">
+          <CarHistory
+            key={history.latestReportId}
+            reportId={history.latestReportId}
+            carName={carName(history, t('results.vehicle'))}
+            onClose={() => setHistory(null)}
+          />
+        </div>
       )}
 
       {sharing && (
@@ -456,21 +582,37 @@ function CarsTab({
       <Card title={t('account.history')} icon="list">
         <div className="divide-y divide-[var(--border)]">
           {reports.map((report) => (
-            <div key={report.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
-              <div className="min-w-0">
-                <div className="font-semibold text-sm text-[var(--text)]">{carName(report, t('results.vehicle'))}</div>
-                <div className="text-xs text-[var(--text-3)] mt-0.5">
+            <div key={report.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 py-3.5 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="font-semibold text-sm text-[var(--text)] min-w-0 break-words">{carName(report, t('results.vehicle'))}</div>
+                  {report.soh !== null && (
+                    <span className="sm:hidden text-sm font-bold mono text-[var(--text)] shrink-0 tabular-nums">
+                      {formatNumber(locale, report.soh, 1)}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-[var(--text-3)] mt-0.5 break-words">
                   {formatDateTime(locale, new Date(report.scannedAt).toISOString())}
-                  {report.vin ? ` · ${report.vin}` : ''}
+                  {report.vin ? ' · ' : ''}
+                  {report.vin && <span className="mono break-all">{report.vin}</span>}
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                {report.soh !== null && <span className="text-sm font-bold mono text-[var(--text)]">{formatNumber(locale, report.soh, 1)}%</span>}
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
+                {report.soh !== null && (
+                  <span className="hidden sm:inline text-sm font-bold mono text-[var(--text)] tabular-nums">
+                    {formatNumber(locale, report.soh, 1)}%
+                  </span>
+                )}
                 {report.stored && (
-                  <a className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs" href={myReportPdfUrl(report.id)} download>
+                  <a
+                    className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs max-w-full !whitespace-normal"
+                    href={myReportPdfUrl(report.id)}
+                    download
+                  >
                     <Icon name="download" size={14} />
-                    {t('account.downloadPdf')}
+                    <span>{t('account.downloadPdf')}</span>
                   </a>
                 )}
                 {report.stored && (
@@ -684,6 +826,9 @@ function PassportsTab({
 function SettingsTab({
   user,
   session,
+  avatarBusy,
+  onPickAvatar,
+  onRemoveAvatar,
   onUser,
   onError,
   onNotice,
@@ -692,6 +837,9 @@ function SettingsTab({
 }: {
   user: AccountUser;
   session: SessionInfo;
+  avatarBusy: boolean;
+  onPickAvatar(): void;
+  onRemoveAvatar(): void;
   onUser(user: AccountUser | null): void;
   onError(message: string | null): void;
   onNotice(key: MessageKey | null): void;
@@ -718,28 +866,60 @@ function SettingsTab({
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       <div className="space-y-6">
         <Card title={t('account.settings')} icon="gear">
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void guard(async () => {
-                const result = await updateProfile({ name: name.trim() || null, locale });
-                onUser(result.user);
-                onNotice('account.saved');
-              });
-            }}
-          >
-            <div className="space-y-1.5">
-              <label htmlFor="set-name" className="block text-sm font-medium text-[var(--text-2)]">
-                {t('account.name')}
-              </label>
-              <input id="set-name" className="input-control" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-4 pb-4 border-b border-[var(--border)]">
+              <UserAvatar src={user.avatarUrl} name={user.name || user.email} size="lg" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="text-sm font-medium text-[var(--text)]">{t('account.avatar')}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs"
+                    disabled={avatarBusy}
+                    onClick={onPickAvatar}
+                  >
+                    <Icon name="camera" size={14} />
+                    <span>{t('account.avatarChange')}</span>
+                  </button>
+                  {user.avatarUrl && (
+                    <button
+                      type="button"
+                      className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs text-[var(--bad)]"
+                      disabled={avatarBusy}
+                      onClick={onRemoveAvatar}
+                    >
+                      <Icon name="trash" size={14} />
+                      <span>{t('account.avatarRemove')}</span>
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-3)]">{t('account.avatarHint')}</p>
+              </div>
             </div>
-            <button type="submit" className="btn-base btn-primary">
-              <Icon name="check" size={15} />
-              {t('account.saved').replace('.', '')}
-            </button>
-          </form>
+
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void guard(async () => {
+                  const result = await updateProfile({ name: name.trim() || null, locale });
+                  onUser(result.user);
+                  onNotice('account.saved');
+                });
+              }}
+            >
+              <div className="space-y-1.5">
+                <label htmlFor="set-name" className="block text-sm font-medium text-[var(--text-2)]">
+                  {t('account.name')}
+                </label>
+                <input id="set-name" className="input-control" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+              </div>
+              <button type="submit" className="btn-base btn-primary">
+                <Icon name="check" size={15} />
+                {t('account.saved').replace('.', '')}
+              </button>
+            </form>
+          </div>
         </Card>
 
         <Card title={t('account.delete')} icon="trash">

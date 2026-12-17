@@ -43,6 +43,23 @@ const EmailSchema = z.string().trim().max(180).refine(isEmailFormat, 'not an e-m
 const PasswordSchema = z.string().min(USER_PASSWORD_MIN_LENGTH).max(200);
 const LocaleSchema = z.enum(LOCALES);
 
+const RASTER_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function isValidAvatarUrl(value: string): boolean {
+  if (value.startsWith('data:image/')) {
+    return value.length <= 180_000 && RASTER_DATA_URL_RE.test(value);
+  }
+  if (value.length > 500) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const AvatarUrlSchema = z.string().trim().min(1).max(180_000).refine(isValidAvatarUrl, 'invalid avatar image');
+
 const SignUpSchema = z.strictObject({
   email: EmailSchema,
   password: PasswordSchema,
@@ -77,6 +94,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
     emailVerified: user.emailVerified,
     hasPassword: user.hasPassword,
     name: user.name,
+    avatarUrl: user.avatarUrl,
     locale: user.locale,
     createdAt: user.createdAt,
     providers: user.providers,
@@ -199,7 +217,13 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
   });
 
   app.patch('/api/account', { preHandler: requireUser }, async (request, reply) => {
-    const parsed = z.strictObject({ name: z.string().trim().max(80).nullish(), locale: LocaleSchema.optional() }).safeParse(request.body);
+    const parsed = z
+      .strictObject({
+        name: z.string().trim().max(80).nullish(),
+        locale: LocaleSchema.optional(),
+        avatarUrl: AvatarUrlSchema.nullish(),
+      })
+      .safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid details' });
     const user = store.users.updateProfile(userOf(request).id, parsed.data);
     return { user: publicView(user!) };
@@ -464,7 +488,12 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
         if (!identity.emailVerified) return fail('email');
         user = existing;
       } else {
-        user = store.users.create({ email: identity.email, name: identity.name, emailVerified: identity.emailVerified });
+        user = store.users.create({
+          email: identity.email,
+          name: identity.name,
+          avatarUrl: identity.picture,
+          emailVerified: identity.emailVerified,
+        });
         ctx.log(request, { level: 'info', type: 'account.created', message: `Account created with ${provider}: ${user.email}`, data: { userId: user.id } });
       }
       store.users.linkIdentity(user.id, provider, identity.subject, identity.email);
@@ -472,6 +501,9 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
       user = store.users.byId(user.id)!;
     }
     if (user.blockedAt) return fail('blocked');
+    if (!user.avatarUrl && identity.picture) {
+      user = store.users.updateProfile(user.id, { avatarUrl: identity.picture }) ?? user;
+    }
     store.users.touch(user.id);
     ctx.startUserSession(reply, user);
     ctx.countVisit(request, 'user');

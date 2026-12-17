@@ -158,6 +158,48 @@ describe('visitors and accounts', () => {
     expect(((await app.inject({ method: 'GET', url: '/api/admin/users', headers: admin })).json() as { total: number }).total).toBe(0);
     await app.close();
   });
+
+  it('stores, serves and clears a profile thumbnail while refusing unsafe image URLs', async () => {
+    const app = await setup();
+    const user = await signUp(app, 'alex@example.com');
+    const initial = (await app.inject({ method: 'GET', url: '/api/session', headers: user })).json() as {
+      user: { avatarUrl: string | null };
+    };
+    expect(initial.user.avatarUrl).toBeNull();
+
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const saved = await app.inject({ method: 'PATCH', url: '/api/account', headers: user, payload: { avatarUrl: tinyPng } });
+    expect(saved.statusCode).toBe(200);
+    expect((saved.json() as { user: { avatarUrl: string | null } }).user.avatarUrl).toBe(tinyPng);
+
+    const session = (await app.inject({ method: 'GET', url: '/api/session', headers: user })).json() as {
+      user: { avatarUrl: string | null };
+    };
+    expect(session.user.avatarUrl).toBe(tinyPng);
+
+    // Unsafe SVG data URL, plain HTTP, and javascript URLs are rejected.
+    expect(
+      (await app.inject({ method: 'PATCH', url: '/api/account', headers: user, payload: { avatarUrl: 'data:image/svg+xml;base64,PHN2Zy8+' } })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'PATCH', url: '/api/account', headers: user, payload: { avatarUrl: 'http://example.com/a.png' } })).statusCode,
+    ).toBe(400);
+
+    // Valid HTTPS URL (e.g. external CDN / OAuth picture) works, and null clears it.
+    const httpsRes = await app.inject({
+      method: 'PATCH',
+      url: '/api/account',
+      headers: user,
+      payload: { avatarUrl: 'https://lh3.googleusercontent.com/a/example' },
+    });
+    expect(httpsRes.statusCode).toBe(200);
+    expect((httpsRes.json() as { user: { avatarUrl: string | null } }).user.avatarUrl).toBe('https://lh3.googleusercontent.com/a/example');
+
+    const cleared = await app.inject({ method: 'PATCH', url: '/api/account', headers: user, payload: { avatarUrl: null } });
+    expect(cleared.statusCode).toBe(200);
+    expect((cleared.json() as { user: { avatarUrl: string | null } }).user.avatarUrl).toBeNull();
+    await app.close();
+  });
 });
 
 describe('battery history of a car', () => {

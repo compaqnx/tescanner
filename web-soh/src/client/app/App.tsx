@@ -386,6 +386,7 @@ export function App() {
     accounts: session.accounts.enabled,
     signedIn: Boolean(session.user),
     accountLabel,
+    accountAvatarUrl: session.user?.avatarUrl ?? null,
     shopEnabled,
     autoDetectEnabled,
     cartCount: cart.totalCount,

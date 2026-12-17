@@ -12,6 +12,7 @@ export interface AccountUser {
   email: string;
   emailVerified: boolean;
   name: string | null;
+  avatarUrl: string | null;
   hasPassword: boolean;
   providers: Provider[];
 }
@@ -293,7 +294,8 @@ export const signOutAccount = () => call<void>('DELETE', '/api/account/session')
 
 export const signOutEverywhere = () => call<void>('POST', '/api/account/sessions/end');
 
-export const updateProfile = (patch: { name?: string | null; locale?: string }) => call<{ user: AccountUser }>('PATCH', '/api/account', patch);
+export const updateProfile = (patch: { name?: string | null; locale?: string; avatarUrl?: string | null }) =>
+  call<{ user: AccountUser }>('PATCH', '/api/account', patch);
 
 export const changePassword = (password: string, current?: string) =>
   call<{ user: AccountUser }>('POST', '/api/account/password', current === undefined ? { password } : { current, password });

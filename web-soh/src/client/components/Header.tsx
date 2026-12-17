@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { PROFILES, type ProfileId } from '../../shared/profiles';
 import type { Locale } from '../../shared/report';
 import { usePreferences, type ThemePreference } from '../app/preferences';
-import { BrandMark, Icon, type IconName } from './ui';
+import { BrandMark, Icon, UserAvatar, type IconName } from './ui';
 import { MobileShortcutButton } from './MobileShortcutButton';
 import { VehicleBrandLogo } from './VehicleBrandLogo';
 
@@ -25,6 +25,7 @@ export interface HeaderNav {
   accounts: boolean;
   signedIn: boolean;
   accountLabel?: string | null;
+  accountAvatarUrl?: string | null;
   shopEnabled?: boolean;
   autoDetectEnabled?: boolean;
   cartCount?: number;
@@ -396,8 +397,13 @@ export function Header({
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
                     {t('nav.account')}
                   </div>
-                  {nav?.accountLabel && (
-                    <div className="px-3 text-xs text-[var(--text-3)] truncate">{nav.accountLabel}</div>
+                  {(nav?.signedIn || nav?.accountLabel) && (
+                    <div className="flex items-center gap-2.5 px-3 py-1">
+                      <UserAvatar src={nav.accountAvatarUrl} name={nav.accountLabel} size="sm" />
+                      <div className="min-w-0 text-xs font-medium text-[var(--text-2)] truncate">
+                        {nav.accountLabel || t('nav.account')}
+                      </div>
+                    </div>
                   )}
                   {nav?.accounts && (
                     <button
@@ -672,7 +678,11 @@ export function Header({
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--border-strong)]'
                 }`}
               >
-                <Icon name="user" size={14} className="text-[var(--text-2)]" />
+                {nav?.signedIn ? (
+                  <UserAvatar src={nav.accountAvatarUrl} name={nav.accountLabel} size="xs" />
+                ) : (
+                  <Icon name="user" size={14} className="text-[var(--text-2)]" />
+                )}
                 <span className="max-w-[130px] truncate">
                   {nav?.signedIn
                     ? nav.accountLabel || t('nav.account')
@@ -687,9 +697,12 @@ export function Header({
 
               {openMenu === 'account' && (
                 <div className="absolute right-0 top-full mt-2 w-64 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow)] z-40 space-y-2">
-                  {nav?.accountLabel && (
-                    <div className="px-2 py-1 text-xs text-[var(--text-3)] truncate border-b border-[var(--border)]">
-                      {nav.accountLabel}
+                  {(nav?.signedIn || nav?.accountLabel) && (
+                    <div className="flex items-center gap-2.5 px-2 py-1.5 border-b border-[var(--border)]">
+                      <UserAvatar src={nav.accountAvatarUrl} name={nav.accountLabel} size="sm" />
+                      <div className="min-w-0 text-xs font-medium text-[var(--text)] truncate">
+                        {nav.accountLabel || t('nav.account')}
+                      </div>
                     </div>
                   )}
 

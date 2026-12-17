@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
 import type { Row } from '../../shared/presentation';
 import { useT } from '../app/preferences';
@@ -48,6 +48,7 @@ const PATHS = {
   help: 'M12 22a10 10 0 100-20 10 10 0 000 20zM9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01',
   search: 'M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.35-4.35',
   book: 'M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z',
+  camera: 'M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2zM12 17a4 4 0 100-8 4 4 0 000 8z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -96,6 +97,52 @@ export function BrandMark({ siteName, logoDataUrl }: { siteName: string; logoDat
         <rect x="6.5" y="11" width="3.5" height="3" rx="0.5" opacity="0.7" />
         <rect x="11" y="11" width="3" height="3" rx="0.5" />
       </svg>
+    </span>
+  );
+}
+
+const AVATAR_SIZE: Record<'xs' | 'sm' | 'md' | 'lg', { box: string; icon: number }> = {
+  xs: { box: 'h-[22px] w-[22px]', icon: 13 },
+  sm: { box: 'h-7 w-7', icon: 15 },
+  md: { box: 'h-10 w-10', icon: 18 },
+  lg: { box: 'h-16 w-16', icon: 28 },
+};
+
+/** Round user thumbnail with automatic fallback to a clean generic user placeholder. */
+export function UserAvatar({
+  src,
+  name,
+  size = 'md',
+  className = '',
+}: {
+  src?: string | null;
+  name?: string | null;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const spec = AVATAR_SIZE[size];
+  const showImage = Boolean(src) && !failed;
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)] ${spec.box} ${className}`}
+    >
+      {showImage ? (
+        <img
+          src={src!}
+          alt={name ? `${name}` : ''}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <Icon name="user" size={spec.icon} />
+      )}
     </span>
   );
 }

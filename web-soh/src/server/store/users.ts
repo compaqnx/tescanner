@@ -21,6 +21,7 @@ export interface UserRecord {
   /** Whether a password is set (an account created with Google or Apple has none). */
   hasPassword: boolean;
   name: string | null;
+  avatarUrl: string | null;
   locale: string | null;
   createdAt: number;
   lastSeenAt: number | null;
@@ -54,6 +55,7 @@ function fromRow(row: Record<string, unknown>): UserRecord {
     emailVerified: Boolean(row.email_verified),
     hasPassword: Boolean(row.password_hash),
     name: (row.name as string | null) ?? null,
+    avatarUrl: (row.avatar_url as string | null) ?? null,
     locale: (row.locale as string | null) ?? null,
     createdAt: Number(row.created_at),
     lastSeenAt: row.last_seen_at === null ? null : Number(row.last_seen_at),
@@ -65,7 +67,7 @@ function fromRow(row: Record<string, unknown>): UserRecord {
   };
 }
 
-const COLUMNS = `u.id, u.email, u.email_verified, u.password_hash, u.name, u.locale, u.created_at, u.last_seen_at, u.token_epoch, u.blocked_at,
+const COLUMNS = `u.id, u.email, u.email_verified, u.password_hash, u.name, u.avatar_url, u.locale, u.created_at, u.last_seen_at, u.token_epoch, u.blocked_at,
   (SELECT GROUP_CONCAT(provider) FROM user_identities i WHERE i.user_id = u.id) AS providers`;
 
 export class UserStore {
@@ -87,18 +89,30 @@ export class UserStore {
     return row?.password_hash ?? null;
   }
 
-  create(input: { email: string; passwordHash?: string | null; name?: string | null; locale?: string | null; emailVerified?: boolean }, now = Date.now()): UserRecord {
+  create(
+    input: { email: string; passwordHash?: string | null; name?: string | null; avatarUrl?: string | null; locale?: string | null; emailVerified?: boolean },
+    now = Date.now(),
+  ): UserRecord {
     const email = normalizeEmail(input.email);
     this.db
-      .prepare('INSERT INTO users (email, email_verified, password_hash, name, locale, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(email, input.emailVerified ? 1 : 0, input.passwordHash ?? null, input.name?.slice(0, 80) ?? null, input.locale ?? null, now);
+      .prepare('INSERT INTO users (email, email_verified, password_hash, name, avatar_url, locale, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(
+        email,
+        input.emailVerified ? 1 : 0,
+        input.passwordHash ?? null,
+        input.name?.slice(0, 80) ?? null,
+        input.avatarUrl ?? null,
+        input.locale ?? null,
+        now,
+      );
     return this.byEmail(email)!;
   }
 
-  /** Renaming and language only; e-mail and password have their own paths. */
-  updateProfile(id: number, patch: { name?: string | null; locale?: string | null }): UserRecord | null {
+  /** Profile fields only; e-mail and password have their own paths. */
+  updateProfile(id: number, patch: { name?: string | null; locale?: string | null; avatarUrl?: string | null }): UserRecord | null {
     if (patch.name !== undefined) this.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(patch.name?.slice(0, 80) ?? null, id);
     if (patch.locale !== undefined) this.db.prepare('UPDATE users SET locale = ? WHERE id = ?').run(patch.locale, id);
+    if (patch.avatarUrl !== undefined) this.db.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').run(patch.avatarUrl ?? null, id);
     return this.byId(id);
   }
 

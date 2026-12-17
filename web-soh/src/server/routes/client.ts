@@ -171,7 +171,15 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         passwordMinLength: USER_PASSWORD_MIN_LENGTH,
       },
       user: caller.user
-        ? { id: caller.user.id, email: caller.user.email, emailVerified: caller.user.emailVerified, name: caller.user.name, providers: caller.user.providers, hasPassword: caller.user.hasPassword }
+        ? {
+            id: caller.user.id,
+            email: caller.user.email,
+            emailVerified: caller.user.emailVerified,
+            name: caller.user.name,
+            avatarUrl: caller.user.avatarUrl,
+            providers: caller.user.providers,
+            hasPassword: caller.user.hasPassword,
+          }
         : null,
       code: caller.code ? { label: caller.code.label } : null,
     };

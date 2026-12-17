@@ -82,6 +82,7 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
           'https://basemaps.cartocdn.com',
           'https://server.arcgisonline.com',
           'https://*.arcgisonline.com',
+          'https://*.googleusercontent.com',
         ],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
         connectSrc: [

@@ -201,14 +201,42 @@ function SummaryBlock({ summary }: { summary: HistorySummary }) {
   );
 }
 
-const W = 720;
-const H = 260;
-const PAD = { left: 48, right: 24, top: 30, bottom: 32 };
-
 function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeof METRICS)[number] }) {
   const { t, locale } = usePreferences();
   const [hover, setHover] = useState<number | null>(null);
+  const [chartWidth, setChartWidth] = useState(640);
+  const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setChartWidth(Math.max(260, w));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 0) setChartWidth(Math.max(260, Math.round(w)));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const W = chartWidth;
+  const isCompact = W < 480;
+  const H = isCompact ? 240 : 280;
+  const pad = useMemo(
+    () => ({
+      left: isCompact ? 46 : 54,
+      right: isCompact ? 16 : 24,
+      top: 34,
+      bottom: 34,
+    }),
+    [isCompact],
+  );
 
   const data = useMemo(
     () => points.map((p) => ({ point: p, value: metric.read(p) })).filter((d): d is { point: HistoryPoint; value: number } => d.value !== null),
@@ -232,28 +260,29 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
       lo = 0;
       hi = hi * 1.15 + 5;
     } else {
-      const pad = Math.max(1, (hi - lo) * 0.3);
-      lo -= pad;
-      hi += pad;
+      const vPad = Math.max(1, (hi - lo) * 0.3);
+      lo -= vPad;
+      hi += vPad;
     }
-    const ticks = niceTicks(lo, hi);
+    const ticks = niceTicks(lo, hi, isCompact ? 3 : 4);
     const yMin = ticks[0]!;
     const yMax = ticks[ticks.length - 1]!;
-    const plotW = W - PAD.left - PAD.right;
-    const plotH = H - PAD.top - PAD.bottom;
+    const plotW = Math.max(120, W - pad.left - pad.right);
+    const plotH = H - pad.top - pad.bottom;
     const x = (d: { point: HistoryPoint }, i: number) =>
-      PAD.left + (data.length === 1 ? plotW / 2 : byIndex ? (i / (data.length - 1)) * plotW : ((d.point.scannedAt - t0) / (t1 - t0)) * plotW);
-    const y = (v: number) => PAD.top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
+      pad.left + (data.length === 1 ? plotW / 2 : byIndex ? (i / (data.length - 1)) * plotW : ((d.point.scannedAt - t0) / (t1 - t0)) * plotW);
+    const y = (v: number) => pad.top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
     const xs = data.map((d, i) => x(d, i));
     const withDay = t1 - t0 < 200 * 86_400_000;
-    // At most five date labels, never overlapping.
-    const labelEvery = Math.max(1, Math.ceil(data.length / 5));
+    const maxLabels = isCompact ? 3 : 5;
+    const minGap = isCompact ? 76 : 72;
+    const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
     const xLabels = data
       .map((d, i) => ({ i, x: xs[i]!, text: shortDate(locale, d.point.scannedAt, withDay) }))
       .filter((_label, i, all) => i % labelEvery === 0 || i === all.length - 1)
-      .filter((l, i, all) => i === all.length - 1 || all[all.length - 1]!.x - l.x > 70);
+      .filter((l, i, all) => i === all.length - 1 || all[all.length - 1]!.x - l.x > minGap);
     return { xs, y, ticks, plotW, plotH, showWarranty, xLabels };
-  }, [data, metric.id, locale]);
+  }, [data, metric.id, locale, W, H, pad, isCompact]);
 
   const format = (v: number) => `${formatNumber(locale, v, metric.digits)} ${metric.unit}`.replace(' %', '%');
 
@@ -279,45 +308,49 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
   const path = data.map((d, i) => `${i ? 'L' : 'M'}${geometry.xs[i]!.toFixed(1)} ${geometry.y(d.value).toFixed(1)}`).join(' ');
   const active = hover === null ? null : data[hover];
   const last = data[data.length - 1]!;
+  const lastX = geometry.xs[data.length - 1]!;
+  const activeX = hover !== null ? geometry.xs[hover]! : 0;
+  const tooltipPlaceRight = activeX <= W * 0.55;
 
   return (
-    <div className="relative">
+    <div ref={boxRef} className="relative w-full">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full h-auto select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-md"
+        className="w-full h-auto block select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-md"
         role="img"
         aria-label={t('history.chartLabel', { metric: t(metric.key) })}
         tabIndex={0}
         onKeyDown={onKey}
         onBlur={() => setHover(null)}
         onPointerMove={(e: PointerEvent) => setHover(nearest(e.clientX))}
+        onPointerDown={(e: PointerEvent) => setHover(nearest(e.clientX))}
         onPointerLeave={() => setHover(null)}
       >
         {geometry.ticks.map((tick) => (
           <g key={tick}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={geometry.y(tick)} y2={geometry.y(tick)} stroke="var(--border)" strokeWidth={1} />
-            <text x={PAD.left - 8} y={geometry.y(tick) + 4} textAnchor="end" fontSize={12} fill="var(--text-3)">
+            <line x1={pad.left} x2={W - pad.right} y1={geometry.y(tick)} y2={geometry.y(tick)} stroke="var(--border)" strokeWidth={1} />
+            <text x={pad.left - 8} y={geometry.y(tick) + 4} textAnchor="end" fontSize={12} fill="var(--text-3)">
               {formatNumber(locale, tick, Number.isInteger(tick) ? 0 : 1)}
             </text>
           </g>
         ))}
-        <text x={PAD.left - 8} y={12} textAnchor="end" fontSize={12} fill="var(--text-3)">
+        <text x={pad.left - 8} y={14} textAnchor="end" fontSize={12} fontWeight={600} fill="var(--text-3)">
           {metric.unit}
         </text>
 
         {geometry.showWarranty && (
           <g>
             <line
-              x1={PAD.left}
-              x2={W - PAD.right}
+              x1={pad.left}
+              x2={W - pad.right}
               y1={geometry.y(WARRANTY_SOH)}
               y2={geometry.y(WARRANTY_SOH)}
               stroke="var(--text-2)"
               strokeWidth={1.5}
               strokeDasharray="6 4"
             />
-            <text x={W - PAD.right} y={geometry.y(WARRANTY_SOH) - 6} textAnchor="end" fontSize={12} fill="var(--text-2)">
+            <text x={W - pad.right} y={geometry.y(WARRANTY_SOH) - 6} textAnchor="end" fontSize={11.5} fill="var(--text-2)">
               {t('history.warrantyLine')}
             </text>
           </g>
@@ -328,7 +361,7 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
             key={label.i}
             x={label.x}
             y={H - 8}
-            textAnchor={label.x > W - PAD.right - 40 ? 'end' : label.x < PAD.left + 40 ? 'start' : 'middle'}
+            textAnchor={label.x > W - pad.right - 36 ? 'end' : label.x < pad.left + 36 ? 'start' : 'middle'}
             fontSize={12}
             fill="var(--text-3)"
           >
@@ -337,26 +370,36 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
         ))}
 
         {active && hover !== null && (
-          <line x1={geometry.xs[hover]} x2={geometry.xs[hover]} y1={PAD.top} y2={PAD.top + geometry.plotH} stroke="var(--text-3)" strokeWidth={1} />
+          <line x1={activeX} x2={activeX} y1={pad.top} y2={pad.top + geometry.plotH} stroke="var(--text-3)" strokeWidth={1} />
         )}
 
-        <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
         {data.map((d, i) => (
-          <circle
-            key={d.point.id}
-            cx={geometry.xs[i]}
-            cy={geometry.y(d.value)}
-            r={hover === i ? 6 : 4}
-            fill="var(--accent)"
-            stroke="var(--surface)"
-            strokeWidth={2}
-          />
+          <g key={d.point.id}>
+            <circle
+              cx={geometry.xs[i]}
+              cy={geometry.y(d.value)}
+              r={16}
+              fill="transparent"
+              className="cursor-pointer"
+              onClick={() => setHover(i)}
+            />
+            <circle
+              cx={geometry.xs[i]}
+              cy={geometry.y(d.value)}
+              r={hover === i ? 6.5 : 4.5}
+              fill="var(--accent)"
+              stroke="var(--surface)"
+              strokeWidth={2}
+              className="pointer-events-none"
+            />
+          </g>
         ))}
         {/* The newest value, labelled at the end of the line. */}
         <text
-          x={geometry.xs[data.length - 1]!}
+          x={lastX}
           y={geometry.y(last.value) - 12}
-          textAnchor={geometry.xs[data.length - 1]! > W - 80 ? 'end' : 'middle'}
+          textAnchor={lastX > W - pad.right - 64 ? 'end' : lastX < pad.left + 50 ? 'start' : 'middle'}
           fontSize={13}
           fontWeight={700}
           fill="var(--text)"
@@ -367,11 +410,12 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
 
       {active && hover !== null && (
         <div
-          className="pointer-events-none absolute top-2 z-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-lg text-xs min-w-[150px]"
-          style={{
-            left: `${(geometry.xs[hover]! / W) * 100}%`,
-            transform: geometry.xs[hover]! > W * 0.6 ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)',
-          }}
+          className="pointer-events-none absolute top-2 z-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-lg text-xs min-w-[150px] max-w-[220px]"
+          style={
+            tooltipPlaceRight
+              ? { left: `${Math.min(Math.max(8, activeX + 10), Math.max(8, W - 170))}px` }
+              : { right: `${Math.min(Math.max(8, W - activeX + 10), Math.max(8, W - 170))}px` }
+          }
           role="status"
         >
           <div className="text-[var(--text-3)]">{formatDateTime(locale, new Date(active.point.scannedAt).toISOString())}</div>

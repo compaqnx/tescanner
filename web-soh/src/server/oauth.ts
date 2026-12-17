@@ -53,6 +53,7 @@ export interface OauthIdentity {
   email: string | null;
   emailVerified: boolean;
   name: string | null;
+  picture: string | null;
 }
 
 export class OauthError extends Error {
@@ -141,6 +142,7 @@ interface IdTokenClaims {
   name?: string;
   given_name?: string;
   family_name?: string;
+  picture?: string;
 }
 
 function readIdToken(idToken: string): IdTokenClaims {
@@ -203,5 +205,7 @@ export async function finishAuth(
   const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : null;
   const verified = claims.email_verified === true || claims.email_verified === 'true';
   const name = input.appleName?.trim() || claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || null;
-  return { provider, subject: claims.sub, email, emailVerified: Boolean(email) && verified, name: name || null };
+  const rawPicture = typeof claims.picture === 'string' ? claims.picture.trim() : '';
+  const picture = rawPicture.startsWith('https://') && rawPicture.length <= 500 ? rawPicture : null;
+  return { provider, subject: claims.sub, email, emailVerified: Boolean(email) && verified, name: name || null, picture };
 }

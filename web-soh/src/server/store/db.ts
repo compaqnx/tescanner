@@ -250,6 +250,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE orders ADD COLUMN fx_rate REAL;
   UPDATE orders SET subtotal_cents = total_cents WHERE subtotal_cents = 0 AND total_cents > 0;
   `,
+
+  // 9 — user profile thumbnail (OAuth picture URL or user-uploaded square image data URL).
+  `
+  ALTER TABLE users ADD COLUMN avatar_url TEXT;
+  `,
 ];
 
 /** Opens (and migrates) the database. dataDir ':memory:' gives a throwaway one (tests). */
