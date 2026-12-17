@@ -16,6 +16,12 @@ export interface AccountUser {
   providers: Provider[];
 }
 
+export interface PublicModelStat {
+  make: string;
+  model: string;
+  avgSoh: number | null;
+}
+
 export interface SessionInfo {
   authRequired: boolean;
   authenticated: boolean;
@@ -25,9 +31,10 @@ export interface SessionInfo {
   maintenance?: string | null;
   shopEnabled?: boolean;
   autoDetectVehicle?: boolean;
+  debugCanEnabled?: boolean;
   visitorCountry?: string | null;
   shopConfig?: ShopPublicConfig | null;
-  publicStats?: { finishedScans: number } | null;
+  publicStats?: { finishedScans: number; topModels?: PublicModelStat[] } | null;
   feedbackStats?: { likes: number };
   tier: Tier;
   entitlements: Entitlements;
@@ -189,6 +196,43 @@ export function reportEvent(event: {
 }): void {
   const body = JSON.stringify({ ...event, message: event.message?.slice(0, 300) });
   void fetch('/api/events', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+export interface ClientCanDebugEntry {
+  at?: number;
+  kind: 'tx' | 'rx' | 'frame' | 'log' | 'error';
+  cmd?: string;
+  lines?: string[];
+  text?: string;
+  durationMs?: number;
+}
+
+/** Sends captured raw CAN / OBD debug traces when Debug CAN is enabled by admin. */
+export function submitCanDebug(payload: {
+  phase: 'done' | 'error' | 'stopped';
+  profileId?: string | null;
+  make?: string | null;
+  model?: string | null;
+  year?: number | null;
+  transport: 'ble' | 'serial' | 'simulator';
+  adapterName?: string | null;
+  adapterFirmware?: string | null;
+  protocol?: string | null;
+  errorMessage?: string | null;
+  entries: ClientCanDebugEntry[];
+}): void {
+  const body = JSON.stringify({
+    ...payload,
+    errorMessage: payload.errorMessage ? payload.errorMessage.slice(0, 500) : null,
+    entries: payload.entries.slice(0, 2000),
+  });
+  void fetch('/api/can-debug', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },

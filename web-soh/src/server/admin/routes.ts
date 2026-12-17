@@ -27,6 +27,7 @@ import { ADMIN_COOKIE, PASSWORD_MIN_LENGTH } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
 import { BackupError } from '../store/backup.js';
+import { formatCanDebugAsText } from '../store/canDebug.js';
 import { databaseFile } from '../store/db.js';
 import { reportsToCsv } from '../store/reports.js';
 import { SettingsPatchSchema } from '../store/settings.js';
@@ -73,6 +74,12 @@ const FeedbackQuerySchema = z.object({
 const FeedbackPatchSchema = z.strictObject({
   status: z.enum(['open', 'acknowledged', 'resolved']).optional(),
   adminNote: z.string().max(1000).nullable().optional(),
+});
+const CanDebugQuerySchema = z.object({
+  phase: z.enum(['done', 'error', 'stopped']).optional(),
+  q: z.string().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
 });
 
 function bad(reply: FastifyReply, error: z.ZodError) {
@@ -572,6 +579,49 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: Context): P
         if (!store.feedback.delete(id)) return reply.code(404).send({ error: 'not found' });
         audit(request, `Feedback deleted: ${id.slice(0, 8)}`);
         return reply.code(204).send();
+      });
+
+      // --------------------------------------------------- CAN debug (separate DB)
+      admin.get('/can-debug', async (request, reply) => {
+        const parsed = CanDebugQuerySchema.safeParse(request.query);
+        if (!parsed.success) return bad(reply, parsed.error);
+        return {
+          ...store.canDebug.list(parsed.data),
+          enabled: store.settings.get().debugCanEnabled,
+        };
+      });
+
+      admin.get('/can-debug/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const detail = store.canDebug.get(id);
+        if (!detail) return reply.code(404).send({ error: 'not found' });
+        return detail;
+      });
+
+      admin.get('/can-debug/:id/export', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        const detail = store.canDebug.get(id);
+        if (!detail) return reply.code(404).send({ error: 'not found' });
+        const safeSlug = (detail.profileId || 'ev').replace(/[^a-zA-Z0-9_-]+/g, '-');
+        const safeId = detail.id.replace(/[^a-zA-Z0-9-]+/g, '').slice(0, 8) || 'trace';
+        return reply
+          .header('Content-Type', 'text/plain; charset=utf-8')
+          .header('Content-Disposition', `attachment; filename="can-debug-${safeSlug}-${safeId}.txt"`)
+          .header('Cache-Control', 'no-store')
+          .send(formatCanDebugAsText(detail));
+      });
+
+      admin.delete('/can-debug/:id', async (request, reply) => {
+        const id = (request.params as { id: string }).id;
+        if (!store.canDebug.delete(id)) return reply.code(404).send({ error: 'not found' });
+        audit(request, `CAN debug session deleted: ${id.slice(0, 8)}`);
+        return reply.code(204).send();
+      });
+
+      admin.delete('/can-debug', async (request) => {
+        const deleted = store.canDebug.clear();
+        if (deleted > 0) audit(request, `Cleared all CAN debug sessions (${deleted})`);
+        return { deleted };
       });
     },
     { prefix: config.adminApiPath },

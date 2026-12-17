@@ -698,4 +698,13 @@ export const ro: Record<MessageKey, string> = {
   'results.academyIsolationLink': 'Izolație HV & siguranță',
   'results.academyTroubleshootLink': 'Depanare HV & erori DTC',
   'results.academyAlertHint': 'Vezi cum se depanează alertele și codurile HV în Academia EV HV →',
+  'stats.mostScannedTitle': 'Cele mai scanate modele',
+  'stats.modelCol': 'Model vehicul',
+  'stats.avgSohCol': 'SOH mediu',
+  'stats.seeAllModels': 'Vezi toate',
+  'stats.allModelsTitle': 'Toate modelele EV scanate',
+  'stats.allModelsSubtitle': 'Media stării de sănătate (SOH) a bateriei grupată pe model.',
+  'stats.modelsSearchPlaceholder': 'Filtrează după marcă sau model…',
+  'stats.noModelsYet': 'Finalizează o scanare pentru a construi mediile SOH pe model.',
+  'stats.close': 'Închide',
 };

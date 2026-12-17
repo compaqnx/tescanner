@@ -1,5 +1,6 @@
 /** All persistent state behind one object. */
 import { BackupStore } from './backup.js';
+import { CanDebugStore } from './canDebug.js';
 import { CodeStore } from './codes.js';
 import { openDatabase, type Db } from './db.js';
 import { EventLog } from './events.js';
@@ -10,10 +11,11 @@ import { SettingsStore, type Settings } from './settings.js';
 import { ShopStore } from './shop.js';
 import { UserStore } from './users.js';
 import { VisitLog, visitorDay } from './visits.js';
-import { computeStats, countFinishedScans } from './stats.js';
+import { computePublicModels, computeStats, countFinishedScans } from './stats.js';
 
 export class Store {
   readonly backups: BackupStore;
+  readonly canDebug: CanDebugStore;
   readonly codes: CodeStore;
   readonly events: EventLog;
   readonly feedback: FeedbackStore;
@@ -33,6 +35,7 @@ export class Store {
     this.backups = new BackupStore(db, dataDir, () => {
       this.settings.reload();
     });
+    this.canDebug = new CanDebugStore(dataDir);
     this.codes = new CodeStore(db);
     this.events = new EventLog(db);
     this.feedback = new FeedbackStore(db);
@@ -55,6 +58,10 @@ export class Store {
     return countFinishedScans(this.db);
   }
 
+  publicModels(limit = 50) {
+    return computePublicModels(this.db, limit);
+  }
+
   /** Applies the retention setting; returns how many rows were removed. */
   purge(now = Date.now()): { reports: number; events: number } {
     const cutoff = now - this.settings.get().retentionDays * 86_400_000;
@@ -67,6 +74,7 @@ export class Store {
   }
 
   close(): void {
+    this.canDebug.close();
     if (this.db.isOpen) this.db.close();
   }
 }

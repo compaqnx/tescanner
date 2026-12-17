@@ -202,6 +202,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       shopShippingFeeCents: 1200,
       shopFreeShippingMinCents: 15000,
       autoDetectVehicle: true,
+      debugCanEnabled: false,
     },
   };
 }

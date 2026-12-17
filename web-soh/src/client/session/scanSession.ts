@@ -8,7 +8,7 @@
  */
 import { getProfileInfo, profileForVin, type ProfileId } from '../../shared/profiles';
 import { emptyReport, type Locale, type ScanReport } from '../../shared/report';
-import { Elm327, ObdError } from '../obd/elm327';
+import { Elm327, ObdError, type CanDebugTraceEntry } from '../obd/elm327';
 import type { Transport } from '../obd/transport/types';
 import { readVin } from '../vehicles/obd2';
 import { DRIVERS } from '../vehicles/registry';
@@ -37,15 +37,18 @@ export interface SessionOptions {
   locale: Locale;
   profile: ProfileId | 'auto';
   userCapacityKwh?: number;
+  debugCan?: boolean;
 }
 
 const MAX_LOG = 400;
+const MAX_CAN_TRACE = 2000;
 
 export class ScanSession {
   private state: SessionState;
   private readonly listeners = new Set<(state: SessionState) => void>();
   private readonly abort = new AbortController();
   private readonly startedAt = Date.now();
+  private readonly canTrace: CanDebugTraceEntry[] = [];
   private elm: Elm327 | null = null;
   /** The live report the drivers write into; snapshots are copied from it. */
   private readonly report: ScanReport;
@@ -77,6 +80,18 @@ export class ScanSession {
     return this.state;
   }
 
+  getCanTrace(): CanDebugTraceEntry[] {
+    return this.canTrace.slice();
+  }
+
+  private pushTrace = (entry: CanDebugTraceEntry): void => {
+    if (!this.options.debugCan || this.canTrace.length >= MAX_CAN_TRACE) return;
+    this.canTrace.push({
+      ...entry,
+      at: entry.at ?? Math.max(0, Date.now() - this.startedAt),
+    });
+  };
+
   private planSteps(profileId: ProfileId | null): SessionState['steps'] {
     const driverSteps = profileId ? DRIVERS[profileId].steps : (['battery', 'cells', 'dtc'] as StepId[]);
     const ids: StepId[] = ['init', ...(profileId ? [] : (['identify'] as StepId[])), ...driverSteps, 'analyse'];
@@ -105,6 +120,9 @@ export class ScanSession {
   }
 
   private log = (text: string): void => {
+    if (this.options.debugCan) {
+      this.pushTrace({ kind: 'log', text: text.slice(0, 480) });
+    }
     const log = [...this.state.log, { at: Date.now() - this.startedAt, text }];
     this.state.log = log.length > MAX_LOG ? log.slice(-MAX_LOG) : log;
     this.emit();
@@ -143,7 +161,12 @@ export class ScanSession {
 
     try {
       this.setStep('init');
-      this.elm = new Elm327(this.transport, this.log, this.abort.signal);
+      this.elm = new Elm327(
+        this.transport,
+        this.log,
+        this.abort.signal,
+        this.options.debugCan ? this.pushTrace : undefined,
+      );
       ctx.elm = this.elm;
       const info = await this.elm.initialize();
       report.meta.adapter.firmware = [info.version, info.stn].filter(Boolean).join(' / ') || undefined;

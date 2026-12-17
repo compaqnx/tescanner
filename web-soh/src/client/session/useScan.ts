@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProfileId } from '../../shared/profiles';
 import type { Locale } from '../../shared/report';
-import { reportEvent } from '../api';
+import { reportEvent, submitCanDebug } from '../api';
 import type { Transport } from '../obd/transport/types';
 import { ScanSession, type SessionState } from './scanSession';
 
@@ -20,7 +20,7 @@ export function useScan() {
   const running = state?.phase === 'running';
 
   const start = useCallback(
-    (transport: Transport, options: { locale: Locale; profile: ProfileId | 'auto'; userCapacityKwh?: number }) => {
+    (transport: Transport, options: { locale: Locale; profile: ProfileId | 'auto'; userCapacityKwh?: number; debugCan?: boolean }) => {
       const session = new ScanSession(transport, options);
       sessionRef.current = session;
       setFocusLost(false);
@@ -48,6 +48,21 @@ export function useScan() {
             steps: next.steps.length,
           },
         });
+        if (options.debugCan) {
+          submitCanDebug({
+            phase: next.phase,
+            profileId: next.report.meta.profileId ?? (options.profile === 'auto' ? null : options.profile),
+            make: vehicle.make ?? null,
+            model: vehicle.model ?? null,
+            year: vehicle.year ?? null,
+            transport: transport.kind,
+            adapterName: next.report.meta.adapter.name ?? transport.name.slice(0, 120),
+            adapterFirmware: next.report.meta.adapter.firmware ?? null,
+            protocol: next.report.meta.protocol ?? null,
+            errorMessage: next.error ?? null,
+            entries: session.getCanTrace(),
+          });
+        }
       });
       void session.run();
     },

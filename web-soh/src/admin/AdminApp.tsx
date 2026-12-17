@@ -5,6 +5,7 @@ import { PreferencesDropdown } from '../client/components/Header';
 import { Banner, BrandMark, Icon, type IconName } from '../client/components/ui';
 import { adminApi, ApiError, SESSION_LOST } from './api';
 import { useAdminT, type AdminKey } from './i18n';
+import { CanDebugPage } from './pages/CanDebugPage';
 import { CodesPage } from './pages/CodesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { FeedbackPage } from './pages/FeedbackPage';
@@ -14,7 +15,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ShopAdminPage } from './pages/ShopPage';
 import { UsersPage } from './pages/UsersPage';
 
-type Page = 'dashboard' | 'shop' | 'codes' | 'users' | 'reports' | 'feedback' | 'logs' | 'settings';
+type Page = 'dashboard' | 'shop' | 'codes' | 'users' | 'reports' | 'feedback' | 'canDebug' | 'logs' | 'settings';
 
 const PAGES: Array<{ id: Page; key: AdminKey; icon: IconName }> = [
   { id: 'dashboard', key: 'nav.dashboard', icon: 'chart' },
@@ -23,6 +24,7 @@ const PAGES: Array<{ id: Page; key: AdminKey; icon: IconName }> = [
   { id: 'users', key: 'nav.users', icon: 'car' },
   { id: 'reports', key: 'nav.reports', icon: 'battery' },
   { id: 'feedback', key: 'nav.feedback', icon: 'flag' },
+  { id: 'canDebug', key: 'nav.canDebug', icon: 'bolt' },
   { id: 'logs', key: 'nav.logs', icon: 'list' },
   { id: 'settings', key: 'nav.settings', icon: 'gear' },
 ];
@@ -122,6 +124,7 @@ export function AdminApp() {
           {page === 'users' && <UsersPage />}
           {page === 'reports' && <ReportsPage />}
           {page === 'feedback' && <FeedbackPage />}
+          {page === 'canDebug' && <CanDebugPage />}
           {page === 'logs' && <LogsPage />}
           {page === 'settings' && <SettingsPage />}
         </main>

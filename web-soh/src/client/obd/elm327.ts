@@ -39,6 +39,15 @@ export interface AdapterInfo {
   voltage?: string;
 }
 
+export interface CanDebugTraceEntry {
+  at?: number;
+  kind: 'tx' | 'rx' | 'frame' | 'log' | 'error';
+  cmd?: string;
+  lines?: string[];
+  text?: string;
+  durationMs?: number;
+}
+
 const ERROR_LINES: Record<string, ObdError['code']> = {
   'NO DATA': 'no-data',
   'CAN ERROR': 'bus',
@@ -68,6 +77,8 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
   /** Monitor interrupt: a timeout just means the adapter was already idle. */
   lenient: boolean;
+  cmd?: string;
+  startedAt?: number;
 }
 
 const hex3 = (id: number) => id.toString(16).toUpperCase().padStart(3, '0');
@@ -88,10 +99,14 @@ export class Elm327 {
     private readonly transport: Transport,
     private readonly log: (message: string) => void,
     private readonly signal?: AbortSignal,
+    private readonly onTrace?: (entry: CanDebugTraceEntry) => void,
   ) {
     transport.setReceiver((chunk) => this.receive(chunk));
     transport.setDisconnectHandler(() => {
       this.disconnected = true;
+      if (this.pending?.cmd) {
+        this.onTrace?.({ kind: 'error', cmd: this.pending.cmd, text: 'The adapter disconnected.' });
+      }
       this.pending?.reject(new ObdError('The adapter disconnected.', 'disconnected'));
       this.pending = null;
     });
@@ -130,6 +145,14 @@ export class Elm327 {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pending = null;
+    if (this.onTrace && pending.cmd) {
+      this.onTrace({
+        kind: 'rx',
+        cmd: pending.cmd,
+        lines: pending.lines.slice(0, 64).map((l) => l.slice(0, 250)),
+        durationMs: pending.startedAt ? Math.max(0, Date.now() - pending.startedAt) : undefined,
+      });
+    }
     pending.resolve(pending.lines);
   }
 
@@ -141,20 +164,46 @@ export class Elm327 {
   }
 
   private raw(text: string, timeoutMs: number, lenient = false): Promise<string[]> {
+    const cmd = text.trim() || '(wake)';
+    const startedAt = Date.now();
+    if (this.onTrace && !lenient) {
+      this.onTrace({ kind: 'tx', cmd: cmd.slice(0, 120) });
+    }
     return new Promise<string[]>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending?.timer !== timer) return;
         const { lines } = this.pending;
         this.pending = null;
+        const durationMs = Math.max(0, Date.now() - startedAt);
+        if (this.onTrace) {
+          if (lines.length > 0) {
+            this.onTrace({ kind: 'rx', cmd: cmd.slice(0, 120), lines: lines.slice(0, 64).map((l) => l.slice(0, 250)), durationMs });
+          }
+          if (!lenient) {
+            this.onTrace({ kind: 'error', cmd: cmd.slice(0, 120), text: `Timeout waiting for "${cmd}"`, durationMs });
+          }
+        }
         if (lenient) resolve(lines);
         else reject(new ObdError(`Timeout waiting for "${text.trim()}"`, 'timeout'));
       }, timeoutMs);
-      this.pending = { lines: [], resolve, reject, timer, lenient };
+      this.pending = {
+        lines: [],
+        resolve,
+        reject,
+        timer,
+        lenient,
+        cmd: lenient ? undefined : cmd.slice(0, 120),
+        startedAt,
+      };
       this.transport.write(text).catch((error: unknown) => {
         if (this.pending?.timer !== timer) return;
         clearTimeout(timer);
         this.pending = null;
-        reject(error instanceof Error ? error : new Error(String(error)));
+        const msg = error instanceof Error ? error.message : String(error);
+        if (this.onTrace && !lenient) {
+          this.onTrace({ kind: 'error', cmd: cmd.slice(0, 120), text: msg.slice(0, 480), durationMs: Math.max(0, Date.now() - startedAt) });
+        }
+        reject(error instanceof Error ? error : new Error(msg));
       });
     });
   }
@@ -314,6 +363,7 @@ export class Elm327 {
     await this.setFormatting(false);
     this.target = null;
     this.monitorSink = (line) => {
+      this.onTrace?.({ kind: 'frame', text: line.slice(0, 250) });
       const frame = parseCanFrameFromLine(line);
       if (frame) onFrame(frame);
     };
@@ -323,6 +373,7 @@ export class Elm327 {
           this.checkAlive();
           await this.at(`ATCRA${id > 0x7ff ? hex8(id) : hex3(id)}`);
           const job = this.queue.then(async () => {
+            this.onTrace?.({ kind: 'tx', cmd: 'ATMA' });
             await this.transport.write('ATMA\r');
             await sleep(dwellMs);
             // Any character stops ATMA; wait for the prompt before the next command.

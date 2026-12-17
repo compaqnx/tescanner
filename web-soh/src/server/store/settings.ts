@@ -54,6 +54,8 @@ export const SettingsSchema = z.strictObject({
   shopFreeShippingMinCents: z.number().int().min(0).max(5_000_000).default(15000),
   /** Allow automatic vehicle profile detection from VIN on the scanner Prepare step. */
   autoDetectVehicle: z.boolean().default(true),
+  /** When true, scans capture raw OBD/CAN TX/RX debug traces into the separate CAN debug DB. */
+  debugCanEnabled: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const SettingsPatchSchema = SettingsSchema.partial();

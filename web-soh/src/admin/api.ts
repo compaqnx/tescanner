@@ -1,6 +1,7 @@
 /** Admin API client (same-origin, HttpOnly admin cookie). */
 import type { AccessCode } from '../server/store/codes';
 import type { SnapshotCounts, SnapshotKind, SnapshotSummary } from '../server/store/backup';
+import type { CanDebugSessionDetail, CanDebugSessionSummary, CanDebugStats, CanDebugTraceEntry } from '../server/store/canDebug';
 import type { EventRecord } from '../server/store/events';
 import type { FeedbackCategory, FeedbackKind, FeedbackRecord, FeedbackStats, FeedbackStatus } from '../server/store/feedback';
 import type { ReportRecord } from '../server/store/reports';
@@ -13,6 +14,10 @@ import type { ShopPricingContext } from '../server/utils/fx';
 
 export type {
   AccessCode,
+  CanDebugSessionDetail,
+  CanDebugSessionSummary,
+  CanDebugStats,
+  CanDebugTraceEntry,
   EventRecord,
   FeedbackCategory,
   FeedbackKind,
@@ -218,4 +223,11 @@ export const adminApi = {
   updateFeedback: (id: string, patch: { status?: FeedbackStatus; adminNote?: string | null }) =>
     call<FeedbackRecord>('PATCH', `/feedback/${encodeURIComponent(id)}`, patch),
   deleteFeedback: (id: string) => call<void>('DELETE', `/feedback/${encodeURIComponent(id)}`),
+
+  canDebug: (params: { phase?: 'done' | 'error' | 'stopped'; q?: string; limit?: number; offset?: number } = {}) =>
+    call<{ items: CanDebugSessionSummary[]; total: number; stats: CanDebugStats; enabled: boolean }>('GET', `/can-debug${query(params)}`),
+  canDebugDetail: (id: string) => call<CanDebugSessionDetail>('GET', `/can-debug/${encodeURIComponent(id)}`),
+  canDebugExportUrl: (id: string) => `${adminApiBase()}/can-debug/${encodeURIComponent(id)}/export`,
+  deleteCanDebug: (id: string) => call<void>('DELETE', `/can-debug/${encodeURIComponent(id)}`),
+  clearCanDebug: () => call<{ deleted: number }>('DELETE', '/can-debug'),
 };

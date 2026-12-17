@@ -346,7 +346,12 @@ export function App() {
       setCapacity(null);
     }
     setStep('scan');
-    scan.start(transport, { locale, profile: effectiveProfile, userCapacityKwh: effectiveCapacity });
+    scan.start(transport, {
+      locale,
+      profile: effectiveProfile,
+      userCapacityKwh: effectiveCapacity,
+      debugCan: Boolean(session.debugCanEnabled),
+    });
   };
 
   const autoDetectEnabled = session.autoDetectVehicle !== false;
@@ -356,7 +361,11 @@ export function App() {
     setProfile(demoProfile);
     setCapacity(null);
     setStep('scan');
-    scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), { locale, profile: demoProfile });
+    scan.start(new SimulatedElm327(SIMULATED_CARS.kona.create()), {
+      locale,
+      profile: demoProfile,
+      debugCan: Boolean(session.debugCanEnabled),
+    });
   };
 
   const accountLabel = session.user ? session.user.name || session.user.email : session.code?.label ?? null;
@@ -823,6 +832,7 @@ export function App() {
             value={session.publicStats.finishedScans}
             label={t('stats.finishedScansLabel')}
             locale={locale}
+            topModels={session.publicStats.topModels}
           />
         )}
       </div>

@@ -697,6 +697,15 @@ export const en = {
   'results.academyIsolationLink': 'Isolation & safety checks',
   'results.academyTroubleshootLink': 'HV troubleshooting & DTCs',
   'results.academyAlertHint': 'Learn how to diagnose HV alerts & faults in EV HV Academy →',
+  'stats.mostScannedTitle': 'Most scanned models',
+  'stats.modelCol': 'Vehicle model',
+  'stats.avgSohCol': 'Avg. SOH',
+  'stats.seeAllModels': 'See all',
+  'stats.allModelsTitle': 'All scanned EV models',
+  'stats.allModelsSubtitle': 'Fleet-wide average battery State of Health grouped by model.',
+  'stats.modelsSearchPlaceholder': 'Filter by make or model…',
+  'stats.noModelsYet': 'Complete a scan to start building model SOH averages.',
+  'stats.close': 'Close',
 } as const;
 
 export type MessageKey = keyof typeof en;

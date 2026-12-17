@@ -21,6 +21,12 @@ export interface Stats {
   adapters: Array<{ transport: string; count: number }>;
 }
 
+export interface PublicModelStat {
+  make: string;
+  model: string;
+  avgSoh: number | null;
+}
+
 const DAY = 86_400_000;
 
 export function countFinishedScans(db: Db): number {
@@ -30,6 +36,29 @@ export function countFinishedScans(db: Db): number {
   const completedScans = count("SELECT COUNT(*) AS n FROM events WHERE type = 'scan.completed'");
   const createdReports = count("SELECT COUNT(*) AS n FROM events WHERE type = 'report.created'");
   return Math.max(storedReports + visitorScans, completedScans, createdReports);
+}
+
+/**
+ * Returns scanned vehicle models ordered by scan popularity descending,
+ * intentionally omitting scan counts (car + average SOH only).
+ */
+export function computePublicModels(db: Db, limit = 50): PublicModelStat[] {
+  const clampedLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
+  return db
+    .prepare(
+      `SELECT TRIM(make) AS make, TRIM(model) AS model, COUNT(*) AS n, AVG(soh) AS a
+       FROM reports
+       WHERE TRIM(COALESCE(make, '')) != '' AND TRIM(COALESCE(model, '')) != ''
+       GROUP BY LOWER(TRIM(make)), LOWER(TRIM(model))
+       ORDER BY n DESC, MAX(ts) DESC
+       LIMIT ?`,
+    )
+    .all(clampedLimit)
+    .map((row) => ({
+      make: String(row.make),
+      model: String(row.model),
+      avgSoh: row.a === null ? null : Math.round(Number(row.a) * 10) / 10,
+    }));
 }
 
 export function computeStats(db: Db, days: number, now = Date.now()): Stats {

@@ -24,6 +24,7 @@ import { USER_PASSWORD_MIN_LENGTH } from '../auth.js';
 import { SESSION_COOKIE } from '../auth.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
+import { CanDebugUploadSchema } from '../store/canDebug.js';
 import { resolveShopPricingContext } from '../utils/fx.js';
 import { resolveVisitorCountry, shopVisitorCountry } from '../utils/geo.js';
 
@@ -140,6 +141,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       maintenance: maintenanceMessage(),
       shopEnabled: settings.shopEnabled,
       autoDetectVehicle: settings.autoDetectVehicle,
+      debugCanEnabled: settings.debugCanEnabled,
       visitorCountry,
       shopConfig: pricing
         ? {
@@ -154,7 +156,10 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
           }
         : null,
       publicStats: settings.scanCounterEnabled
-        ? { finishedScans: store.finishedScansCount() + settings.scanCounterOffset }
+        ? {
+            finishedScans: store.finishedScansCount() + settings.scanCounterOffset,
+            topModels: store.publicModels(100),
+          }
         : null,
       feedbackStats: { likes: store.feedback.stats().likes },
       tier: caller.tier,
@@ -294,6 +299,25 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         ...logFields(request),
       });
       return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    '/api/can-debug',
+    { preHandler: requireClient, bodyLimit: 1024 * 1024, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (!store.settings.get().debugCanEnabled) {
+        return reply.code(202).send({ recorded: false, reason: 'disabled' });
+      }
+      const parsed = CanDebugUploadSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid can debug payload',
+          issues: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
+        });
+      }
+      const saved = store.canDebug.add(parsed.data);
+      return reply.code(201).send({ recorded: true, id: saved.id, messageCount: saved.messageCount });
     },
   );
 
