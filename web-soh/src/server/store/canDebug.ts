@@ -232,7 +232,8 @@ export class CanDebugStore {
            SUM(phase = 'done') AS done,
            SUM(phase = 'error') AS error,
            SUM(phase = 'stopped') AS stopped
-         FROM can_debug_sessions`,
+         FROM can_debug_sessions
+         WHERE transport != 'simulator'`,
       )
       .get() as { total: number | null; done: number | null; error: number | null; stopped: number | null };
     return {
@@ -248,7 +249,7 @@ export class CanDebugStore {
     total: number;
     stats: CanDebugStats;
   } {
-    const where: string[] = [];
+    const where: string[] = [`transport != 'simulator'`];
     const params: Array<string | number> = [];
 
     if (options.phase === 'done' || options.phase === 'error' || options.phase === 'stopped') {

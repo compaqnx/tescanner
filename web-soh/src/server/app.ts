@@ -92,6 +92,8 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
           'https://*.arcgisonline.com',
         ],
         objectSrc: ["'none'"],
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
         baseUri: ["'none'"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
@@ -209,7 +211,7 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
 
     app.setNotFoundHandler((request, reply) => {
       const pathname = request.url.split('?')[0]!;
-      const looksLikeAsset = pathname.startsWith('/assets/') || /\.[a-zA-Z0-9]{1,8}$/.test(pathname);
+      const looksLikeAsset = pathname.startsWith('/assets/') || /\.[a-zA-Z0-9]{1,16}$/.test(pathname);
       if (request.method !== 'GET' || pathname.startsWith('/api/') || looksLikeAsset) {
         return reply.code(404).send({ error: 'not found' });
       }

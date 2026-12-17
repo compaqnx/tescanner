@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PROFILES, type ProfileId } from '../../shared/profiles';
+import { getProfileInfo, PROFILES, type ProfileId } from '../../shared/profiles';
 import type { Product, ShopCurrency, ShopPublicConfig } from '../../shared/shop';
 import { reportEvent } from '../api';
 import { usePreferences } from '../app/preferences';
@@ -18,6 +18,8 @@ interface Props {
   compat: Compat;
   profile: ProfileId | 'auto';
   onProfile(profile: ProfileId | 'auto'): void;
+  capacity: number | null;
+  onCapacity(capacity: number | null): void;
   autoDetectEnabled?: boolean;
   onConnected(transport: Transport, profileOverride?: ProfileId | 'auto'): void;
   onBack(): void;
@@ -33,6 +35,8 @@ export function ConnectPanel({
   compat,
   profile,
   onProfile,
+  capacity,
+  onCapacity,
   autoDetectEnabled = true,
   onConnected,
   onBack,
@@ -68,6 +72,8 @@ export function ConnectPanel({
 
   const bleReady = compat.bluetooth && compat.secure;
   const serialReady = compat.serial && compat.secure;
+  const selectedProfileInfo = profile === 'auto' ? undefined : getProfileInfo(profile);
+  const capacityChoices = selectedProfileInfo?.capacitiesKwh ?? [];
 
   const renderVehicleSelect = (id: string) => (
     <div className="space-y-1">
@@ -86,6 +92,33 @@ export function ConnectPanel({
         {PROFILES.map((p) => (
           <option key={p.id} value={p.id}>
             {p.make === 'Any' ? p.name : `${p.make} — ${p.name}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const renderCapacitySelect = (id: string) => (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-[var(--text-2)]" htmlFor={id}>
+        {t('prepare.capacity')}
+      </label>
+      <select
+        id={id}
+        aria-label={t('prepare.capacity')}
+        className="input-control !min-h-[38px] !py-1.5 text-sm"
+        value={capacity ?? ''}
+        onChange={(e) => onCapacity(e.target.value ? Number(e.target.value) : null)}
+        disabled={busy || capacityChoices.length === 0}
+      >
+        <option value="">
+          {capacityChoices.length === 0 && profile === 'auto'
+            ? t('prepare.capacity.pickVehicle')
+            : t('prepare.capacity.auto')}
+        </option>
+        {capacityChoices.map((kwh) => (
+          <option key={kwh} value={kwh}>
+            {kwh} kWh
           </option>
         ))}
       </select>
@@ -133,15 +166,24 @@ export function ConnectPanel({
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-        {/* Option 1: Bluetooth LE */}
+        {/* Option 1: Bluetooth LE (Recommended) */}
         <div
-          className={`surface-card flex flex-col justify-between p-5 sm:p-6 gap-5 transition-colors ${
-            !bleReady ? 'opacity-65' : 'hover:border-[var(--accent)]'
+          className={`surface-card relative overflow-hidden flex flex-col justify-between p-5 sm:p-6 gap-5 transition-colors ${
+            !bleReady
+              ? 'opacity-75 border-[color-mix(in_srgb,var(--accent)_40%,var(--border))]'
+              : 'border-[var(--accent)] hover:border-[var(--accent)]'
           }`}
         >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div
+            aria-label={t('connect.ble.recommended')}
+            className="pointer-events-none absolute top-[20px] -right-[36px] z-10 w-[148px] rotate-45 bg-[var(--accent)] py-1 text-center text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--accent-fg)] shadow-sm"
+          >
+            {t('connect.ble.recommended')}
+          </div>
+
+          <div className="space-y-3 pr-12">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
                 <Icon name="bluetooth" size={22} />
               </span>
               {!bleReady && <StatusText tone="unknown">{t('connect.notSupported')}</StatusText>}
@@ -154,6 +196,7 @@ export function ConnectPanel({
 
           <div className="space-y-2.5">
             {renderVehicleSelect('connect-ble-vehicle')}
+            {renderCapacitySelect('connect-ble-capacity')}
             <button
               type="button"
               className="btn-base btn-primary w-full"
@@ -187,6 +230,7 @@ export function ConnectPanel({
 
           <div className="space-y-2.5">
             {renderVehicleSelect('connect-serial-vehicle')}
+            {renderCapacitySelect('connect-serial-capacity')}
             <div className="flex items-center gap-2.5">
               <label className="text-xs font-medium text-[var(--text-2)] whitespace-nowrap" htmlFor="baud">
                 {t('connect.baud')}

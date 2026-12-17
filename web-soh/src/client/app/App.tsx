@@ -794,6 +794,8 @@ export function App() {
                   setProfile(next === 'auto' && !autoDetectEnabled ? PROFILES[0].id : next);
                   setCapacity(null);
                 }}
+                capacity={capacity}
+                onCapacity={setCapacity}
                 autoDetectEnabled={autoDetectEnabled}
                 onConnected={onConnected}
                 onBack={() => setStep('prepare')}

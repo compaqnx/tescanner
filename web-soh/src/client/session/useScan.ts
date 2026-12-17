@@ -48,7 +48,7 @@ export function useScan() {
             steps: next.steps.length,
           },
         });
-        if (options.debugCan) {
+        if (options.debugCan && transport.kind !== 'simulator') {
           submitCanDebug({
             phase: next.phase,
             profileId: next.report.meta.profileId ?? (options.profile === 'auto' ? null : options.profile),

@@ -316,6 +316,9 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
           issues: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
         });
       }
+      if (parsed.data.transport === 'simulator') {
+        return reply.code(202).send({ recorded: false, reason: 'simulator_excluded' });
+      }
       const saved = store.canDebug.add(parsed.data);
       return reply.code(201).send({ recorded: true, id: saved.id, messageCount: saved.messageCount });
     },

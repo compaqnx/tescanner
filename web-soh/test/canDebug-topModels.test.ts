@@ -81,8 +81,34 @@ describe('Debug CAN capture, separate DB context, and admin management', () => {
       const activeSess = await app.inject({ method: 'GET', url: '/api/session', headers: client });
       expect(activeSess.json()).toMatchObject({ debugCanEnabled: true });
 
-      // 3. Run ScanSession with debugCan: true -> captures real OBD TX/RX & logs
-      const session = new ScanSession(new SimulatedElm327(simulatedKona(), 0), {
+      // 3. Demo/simulator sessions must NEVER capture CAN debug traces or be stored
+      const simTransport = new SimulatedElm327(simulatedKona(), 0);
+      const demoSession = new ScanSession(simTransport, {
+        locale: 'en',
+        profile: 'auto',
+        debugCan: true,
+      });
+      await demoSession.run();
+      expect(demoSession.getCanTrace()).toEqual([]);
+
+      const demoRejected = await app.inject({
+        method: 'POST',
+        url: '/api/can-debug',
+        headers: client,
+        payload: {
+          phase: 'done',
+          profileId: 'hyundai-kia',
+          transport: 'simulator',
+          entries: [{ at: 10, kind: 'tx', cmd: 'ATZ' }],
+        },
+      });
+      expect(demoRejected.statusCode).toBe(202);
+      expect(demoRejected.json()).toMatchObject({ recorded: false, reason: 'simulator_excluded' });
+
+      // 4. Run ScanSession over a real adapter transport ('ble') -> captures TX/RX & logs
+      const bleTransport = new SimulatedElm327(simulatedKona(), 0);
+      Object.defineProperty(bleTransport, 'kind', { value: 'ble' });
+      const session = new ScanSession(bleTransport, {
         locale: 'en',
         profile: 'auto',
         debugCan: true,
@@ -93,7 +119,7 @@ describe('Debug CAN capture, separate DB context, and admin management', () => {
       expect(trace.some((e) => e.kind === 'rx' && e.cmd === '0902')).toBe(true);
       expect(trace.some((e) => e.kind === 'log')).toBe(true);
 
-      // 4. Upload captured CAN debug trace
+      // 5. Upload captured CAN debug trace
       const uploaded = await app.inject({
         method: 'POST',
         url: '/api/can-debug',

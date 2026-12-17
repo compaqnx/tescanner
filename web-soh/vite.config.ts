@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 // `npm run cert` creates a self-signed certificate so phones on the LAN can open
 // the dev server over HTTPS (Web Bluetooth needs a secure context).
@@ -53,7 +54,43 @@ function adminDevPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), adminDevPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    adminDevPlugin(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'script',
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+      manifest: {
+        id: '/',
+        name: 'EVxScanner EV Health',
+        short_name: 'EVxScanner',
+        description: 'Browser-based EV battery State of Health (SOH) scanner via Web Bluetooth and USB OBD-II adapters.',
+        theme_color: '#0052FF',
+        background_color: '#090D16',
+        display: 'standalone',
+        orientation: 'portrait-primary',
+        start_url: '/',
+        scope: '/',
+        icons: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['admin.html'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/p\//, /^\/ops-/, /^\/admin/, /^\/robots\.txt$/, /^\/sitemap\.xml$/, /^\/llms/],
+      },
+      devOptions: {
+        enabled: true,
+        type: 'module',
+      },
+    }),
+  ],
   server: {
     host: '0.0.0.0',
     port: Number(process.env.WEB_PORT ?? '3000'),

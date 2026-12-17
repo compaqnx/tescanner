@@ -49,6 +49,7 @@ export class ScanSession {
   private readonly abort = new AbortController();
   private readonly startedAt = Date.now();
   private readonly canTrace: CanDebugTraceEntry[] = [];
+  private readonly debugCanActive: boolean;
   private elm: Elm327 | null = null;
   /** The live report the drivers write into; snapshots are copied from it. */
   private readonly report: ScanReport;
@@ -57,6 +58,7 @@ export class ScanSession {
     private readonly transport: Transport,
     private readonly options: SessionOptions,
   ) {
+    this.debugCanActive = Boolean(options.debugCan) && transport.kind !== 'simulator';
     const profileId = options.profile === 'auto' ? null : options.profile;
     const report = emptyReport(options.locale, profileId ?? 'generic', transport.kind);
     report.meta.adapter.name = transport.name;
@@ -85,7 +87,7 @@ export class ScanSession {
   }
 
   private pushTrace = (entry: CanDebugTraceEntry): void => {
-    if (!this.options.debugCan || this.canTrace.length >= MAX_CAN_TRACE) return;
+    if (!this.debugCanActive || this.canTrace.length >= MAX_CAN_TRACE) return;
     this.canTrace.push({
       ...entry,
       at: entry.at ?? Math.max(0, Date.now() - this.startedAt),
@@ -120,7 +122,7 @@ export class ScanSession {
   }
 
   private log = (text: string): void => {
-    if (this.options.debugCan) {
+    if (this.debugCanActive) {
       this.pushTrace({ kind: 'log', text: text.slice(0, 480) });
     }
     const log = [...this.state.log, { at: Date.now() - this.startedAt, text }];
@@ -165,7 +167,7 @@ export class ScanSession {
         this.transport,
         this.log,
         this.abort.signal,
-        this.options.debugCan ? this.pushTrace : undefined,
+        this.debugCanActive ? this.pushTrace : undefined,
       );
       ctx.elm = this.elm;
       const info = await this.elm.initialize();

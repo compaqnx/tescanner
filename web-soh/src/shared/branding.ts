@@ -155,17 +155,27 @@ export function deriveBrandPalette(hex: string): DerivedPalette {
 export const BRANDING_STORAGE_KEY = 'evxscanner_branding_v1';
 
 export function applyBrandingCss(brandColor: string, isDark?: boolean): void {
-  if (typeof document === 'undefined') return;
+  const doc = (
+    globalThis as {
+      document?: {
+        documentElement?: {
+          classList?: { contains(cls: string): boolean };
+          style?: { setProperty(name: string, value: string): void };
+        };
+      };
+    }
+  ).document;
+  const html = doc?.documentElement;
+  if (!html?.style) return;
   const palette = deriveBrandPalette(brandColor);
-  const dark = isDark ?? document.documentElement.classList.contains('dark');
+  const dark = isDark ?? Boolean(html.classList?.contains('dark'));
   const active = dark ? palette.dark : palette.light;
-  const root = document.documentElement.style;
-  root.setProperty('--accent', active.accent);
-  root.setProperty('--accent-hover', active.hover);
-  root.setProperty('--accent-soft', active.soft);
-  root.setProperty('--accent-fg', active.fg);
-  root.setProperty('--accent-light', palette.light.accent);
-  root.setProperty('--accent-dark', palette.dark.accent);
+  html.style.setProperty('--accent', active.accent);
+  html.style.setProperty('--accent-hover', active.hover);
+  html.style.setProperty('--accent-soft', active.soft);
+  html.style.setProperty('--accent-fg', active.fg);
+  html.style.setProperty('--accent-light', palette.light.accent);
+  html.style.setProperty('--accent-dark', palette.dark.accent);
 }
 
 export function cacheBranding(branding: Branding): void {

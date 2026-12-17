@@ -4,6 +4,7 @@ import { PROFILES, type ProfileId } from '../../shared/profiles';
 import type { Locale } from '../../shared/report';
 import { usePreferences, type ThemePreference } from '../app/preferences';
 import { BrandMark, Icon, type IconName } from './ui';
+import { MobileShortcutButton } from './MobileShortcutButton';
 import { VehicleBrandLogo } from './VehicleBrandLogo';
 
 export const HEADER_THEMES: Array<{ id: ThemePreference; icon: IconName; key: 'common.theme.light' | 'common.theme.dark' | 'common.theme.system' }> = [
@@ -744,8 +745,9 @@ export function Header({
             )}
           </div>
 
-          {/* Mobile & Compact Desktop (< 1280px): Cart trigger + Menu trigger */}
-          <div className="xl:hidden flex items-center gap-2 shrink-0">
+          {/* Mobile & Compact Desktop (< 1280px): Home Screen Shortcut + Cart + Menu */}
+          <div className="xl:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <MobileShortcutButton />
             {shopEnabled && nav?.onOpenCart && (
               <button
                 type="button"
