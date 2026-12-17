@@ -135,6 +135,18 @@ describe('Tesla S/X PDF', () => {
     expect(res.statusCode).toBe(200);
     mkdirSync('test/output', { recursive: true });
     writeFileSync('test/output/report-tesla-sx-en.pdf', res.rawPayload);
+
+    const scannedRo = emptyReport('ro', 'tesla-sx', 'ble');
+    applyTeslaSignals('tesla-sx', values, scannedRo);
+    scannedRo.notes.push('Cells read: 83 of 84. No value for #84 (reported as not available by the BMS or not received).');
+    const resRo = await app.inject({
+      method: 'POST',
+      url: '/api/report',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      payload: scannedRo,
+    });
+    expect(resRo.statusCode).toBe(200);
+    writeFileSync('test/output/report-tesla-sx-ro.pdf', resRo.rawPayload);
     await app.close();
   });
 });

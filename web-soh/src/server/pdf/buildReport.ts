@@ -176,9 +176,12 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
   const cellContent: Content[] = [];
   if (report.cellVoltages.length > 0) {
     cellContent.push(heading('results.cells'));
-    const chart = cellChartSvg(report.cellVoltages);
+    const chart = cellChartSvg(report.cellVoltages, locale);
     if (chart) cellContent.push({ svg: chart, width: 515, margin: [0, 0, 0, 8] });
-    cellContent.push({ text: t('report.cellStats'), style: 'h3' }, kvTable(sections.cellStats));
+    cellContent.push({
+      unbreakable: true,
+      stack: [{ text: t('report.cellStats'), style: 'h3' }, kvTable(sections.cellStats)],
+    });
     const perRow = 8;
     const body: TableCell[][] = [];
     for (let i = 0; i < report.cellVoltages.length; i += perRow) {
@@ -201,19 +204,29 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
       }
       body.push(row);
     }
-    cellContent.push(
+    const cellTableStack: Content[] = [
       { text: t('report.cellTable'), style: 'h3', pageBreak: report.cellVoltages.length > 120 ? 'before' : undefined },
       { table: { widths: Array(perRow).fill('*'), body }, layout: 'zebra' },
-    );
+    ];
+    if (report.cellVoltages.length <= 160) {
+      cellContent.push({ unbreakable: true, stack: cellTableStack });
+    } else {
+      cellContent.push(...cellTableStack);
+    }
   }
 
   const temps: Content[] =
     report.moduleTempsC.length > 0
       ? [
-          { text: t('report.moduleTemps'), style: 'h3' },
           {
-            text: report.moduleTempsC.map((v, i) => `#${i + 1}: ${num(v, 1)}`).join('    '),
-            fontSize: 8,
+            unbreakable: true,
+            stack: [
+              { text: t('report.moduleTemps'), style: 'h3' },
+              {
+                text: report.moduleTempsC.map((v, i) => `#${i + 1}: ${num(v, 1)}`).join('    '),
+                fontSize: 8,
+              },
+            ],
           },
         ]
       : [];
@@ -229,9 +242,25 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
           layout: 'zebra',
         };
 
+  const formatNote = (note: string): string => {
+    const missingMatch = /^Cells read: (\d+) of (\d+)\. No value for (.+) \(reported as not available by the BMS or not received\)\.$/.exec(note);
+    if (missingMatch) {
+      return t('tesla.note.missingCells', { read: missingMatch[1], expected: missingMatch[2], cells: missingMatch[3] });
+    }
+    if (note === 'The BMS energy message (0x352) gave no usable full-pack energy, so SOH cannot be calculated. Wake the car (open the app or a door) and scan again.') {
+      return t('tesla.note.noEnergy');
+    }
+    if (note === 'Isolation resistance is measured only with the high-voltage system on; the car reported it as not measured (HV off), so it is not rated.') {
+      return t('tesla.note.isolationHvOff');
+    }
+    return note;
+  };
+
   const doc: TDocumentDefinitions = {
     pageSize: 'A4',
     pageMargins: [40, 64, 40, 48],
+    pageBreakBefore: (currentNode, { getFollowingNodesOnPage }) =>
+      (currentNode.style === 'h2' || currentNode.style === 'h3') && getFollowingNodesOnPage().length === 0,
     info: { title: t('report.title'), creator: t('app.name'), subject: report.vehicle.vin ?? '' },
     ...(demo ? { watermark: { text: 'DEMO', color: COLORS.unknown, opacity: 0.12, bold: true } } : {}),
     defaultStyle: { font: 'Roboto', fontSize: 9, color: COLORS.ink, lineHeight: 1.2 },
@@ -287,7 +316,7 @@ export async function renderReportPdf(report: ScanReport, options: RenderOptions
         ? [heading('results.missing'), { text: sections.missing.map((key) => t(key)).join(' · '), fontSize: 8.5, color: COLORS.muted } as Content]
         : []),
       ...(report.notes.length
-        ? [heading('results.notes'), { ul: report.notes, fontSize: 8, color: COLORS.muted } as Content]
+        ? [heading('results.notes'), { ul: report.notes.map(formatNote), fontSize: 8, color: COLORS.muted } as Content]
         : []),
       heading('report.methodology'),
       { text: t('report.methodology.body'), style: 'muted', fontSize: 8.5, alignment: 'justify' },

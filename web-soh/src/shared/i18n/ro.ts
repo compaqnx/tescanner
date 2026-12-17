@@ -134,7 +134,7 @@ export const ro: Record<MessageKey, string> = {
   'results.capacity': 'Capacitatea originală a bateriei (recomandat)',
   'results.capacity.hint': 'Necesară pentru calculul SOH (sau al numărului de cicluri). Verifică emblema, certificatul de înmatriculare sau comanda originală.',
   'results.apply': 'Aplică',
-  'results.chargingNote': 'Măsurat în timpul încărcării: tensiunile și echilibrul celulelor diferă de valorile în repaus.',
+  'results.chargingNote': 'Măsurat în timpul încărcării (curent/putere cu minus = energie primită de baterie): tensiunile și echilibrul celulelor diferă de valorile în repaus.',
   'results.experimental':
     'Unele valori pentru acest vehicul provin din cercetări ale comunității și nu sunt încă verificate pentru toți anii de fabricație.',
 
@@ -173,7 +173,7 @@ export const ro: Record<MessageKey, string> = {
   'factor.detail.deterioration': 'Diferența dintre celulele cele mai și cele mai puțin degradate, raportată de BMS.',
   'factor.detail.temperature': 'Diferența dintre cel mai cald și cel mai rece modul al bateriei.',
   'factor.detail.isolation': 'Rezistența dintre sistemul de înaltă tensiune și caroserie. Valorile mici sunt o problemă de siguranță.',
-  'factor.detail.usage': 'Energia totală încărcată împărțită la capacitatea bateriei.',
+  'factor.detail.usage': 'Energia încărcată din rețea (AC + DC când sunt disponibile, fără regenerare) împărțită la capacitatea bateriei.',
   'factor.detail.fastCharge': 'Încărcarea rapidă DC frecventă accelerează îmbătrânirea.',
 
   'field.vin': 'VIN',
@@ -725,4 +725,7 @@ export const ro: Record<MessageKey, string> = {
   'pwa.androidStep2': '2. Apasă „Adaugă pe ecranul de pornire” sau „Instalează aplicația”.',
   'pwa.androidStep3': '3. Confirmă pentru a adăuga pictograma Sohastic EV pe ecran.',
   'pwa.bluefyNote': 'Notă iPhone: pentru scanare Bluetooth OBD-II live, deschide linkul în browserul Bluefy (Safari nu suportă Web Bluetooth).',
+  'tesla.note.noEnergy': 'Mesajul BMS de energie (0x352) nu a furnizat o capacitate completă utilizabilă, deci SOH nu poate fi calculat. Trezește mașina (din aplicație sau deschide o ușă) și scanează din nou.',
+  'tesla.note.isolationHvOff': 'Rezistența de izolație este măsurată doar cu sistemul de înaltă tensiune activ; mașina a raportat-o nemăsurată (HV oprit), deci nu este evaluată.',
+  'tesla.note.missingCells': 'Celule citite: {read} din {expected}. Fără valoare pentru {cells} (raportate ca indisponibile de BMS sau nerecepționate).',
 };

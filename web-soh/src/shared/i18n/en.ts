@@ -132,7 +132,7 @@ export const en = {
   'results.capacity': 'Original battery capacity (recommended)',
   'results.capacity.hint': 'Needed to calculate SOH (or the cycle count). Check the badge, the registration document or the original order.',
   'results.apply': 'Apply',
-  'results.chargingNote': 'Measured while charging: cell voltages and balance differ from values at rest.',
+  'results.chargingNote': 'Measured while charging (negative current/power = energy flowing into the pack): cell voltages and balance differ from values at rest.',
   'results.experimental':
     'Some values for this vehicle come from community research and are not yet verified on every model year.',
 
@@ -171,7 +171,7 @@ export const en = {
   'factor.detail.deterioration': 'Difference between the most and least degraded cells, reported by the BMS.',
   'factor.detail.temperature': 'Difference between the warmest and the coolest battery module.',
   'factor.detail.isolation': 'Resistance between the high-voltage system and the chassis. Low values are a safety issue.',
-  'factor.detail.usage': 'Total charged energy divided by the pack capacity.',
+  'factor.detail.usage': 'Grid energy charged (AC + DC when available, excluding regen) divided by the pack capacity.',
   'factor.detail.fastCharge': 'Frequent DC fast charging accelerates ageing.',
 
   'field.vin': 'VIN',
@@ -724,6 +724,9 @@ export const en = {
   'pwa.androidStep2': '2. Tap “Add to Home screen” or “Install app”.',
   'pwa.androidStep3': '3. Confirm to place the Sohastic EV icon on your mobile screen.',
   'pwa.bluefyNote': 'iPhone note: for live Bluetooth OBD-II scans, open this link in Bluefy Browser (Safari lacks Web Bluetooth).',
+  'tesla.note.noEnergy': 'The BMS energy message (0x352) gave no usable full-pack energy, so SOH cannot be calculated. Wake the car (open the app or a door) and scan again.',
+  'tesla.note.isolationHvOff': 'Isolation resistance is measured only with the high-voltage system on; the car reported it as not measured (HV off), so it is not rated.',
+  'tesla.note.missingCells': 'Cells read: {read} of {expected}. No value for {cells} (reported as not available by the BMS or not received).',
 } as const;
 
 export type MessageKey = keyof typeof en;

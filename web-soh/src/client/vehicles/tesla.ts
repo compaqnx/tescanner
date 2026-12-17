@@ -7,6 +7,7 @@
 import { decodeCanFrame } from '../can/decodeCanFrame';
 import type { DbcDatabase } from '../can/dbcTypes';
 import { parseDbc } from '../can/parseDbc';
+import { translator } from '../../shared/i18n';
 import type { ScanReport } from '../../shared/report';
 import type { ProfileId } from '../../shared/profiles';
 import type { ScanContext, VehicleDriver } from './types';
@@ -398,6 +399,7 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
         ctx.update();
       }
       if (missing().length) ctx.log(`Not seen: ${missing().join(', ')}`);
+      const t = translator(ctx.report.meta.locale);
       if (model === 'tesla-3y') {
         const energy = resolveEnergyStatus(values);
         ctx.log(`SoC: screen (UI_SOC) ${values.get('UI_SOC') ?? '—'} %, BMS UI ${values.get('SOCUI292') ?? '—'} %, BMS average ${values.get('SOCave292') ?? '—'} %`);
@@ -407,10 +409,10 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
             : `0x352 gave no plausible full-pack energy: ${[...values].filter(([k]) => k.startsWith('E352_')).map(([k, x]) => `${k}=${x.toFixed(2)}`).join(' ') || 'no frame'}`,
         );
         if (!energy) {
-          ctx.note('The BMS energy message (0x352) gave no usable full-pack energy, so SOH cannot be calculated. Wake the car (open the app or a door) and scan again.');
+          ctx.note(t('tesla.note.noEnergy'));
         }
         if (values.has('BMS_isolationResistance') && ctx.report.battery.isolationKohm === undefined) {
-          ctx.note('Isolation resistance is measured only with the high-voltage system on; the car reported it as not measured (HV off), so it is not rated.');
+          ctx.note(t('tesla.note.isolationHvOff'));
         }
       }
 
@@ -430,7 +432,7 @@ function createTeslaDriver(model: TeslaModel): VehicleDriver {
       if (expected) {
         const absent: string[] = [];
         for (let i = 0; i < expected; i += 1) if (!(ctx.report.cellVoltages[i]! > 0)) absent.push(`#${i + 1}`);
-        ctx.note(`Cells read: ${read} of ${expected}. No value for ${absent.join(', ')} (reported as not available by the BMS or not received).`);
+        ctx.note(t('tesla.note.missingCells', { read, expected, cells: absent.join(', ') }));
       }
     },
   };

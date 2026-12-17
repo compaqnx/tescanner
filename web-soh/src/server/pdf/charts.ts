@@ -1,4 +1,6 @@
 /** SVG graphics embedded in the PDF (rendered by pdfmake's SVG support). */
+import { formatNumber } from '../../shared/i18n/index.js';
+import type { Locale } from '../../shared/report.js';
 
 export const COLORS = {
   ink: '#0f172a',
@@ -45,7 +47,7 @@ export function gaugeSvg(percent: number | null, color: string, label: string, v
  * dashed. When every cell reads the same there is no lowest or highest cell,
  * so all bars keep the neutral colour (they used to be painted red).
  */
-export function cellChartSvg(cells: number[], width = 515, height = 170): string {
+export function cellChartSvg(cells: number[], locale: Locale = 'en', width = 515, height = 170): string {
   const real = cells.filter((v) => v >= 1.5);
   if (real.length < 2) return '';
   const min = Math.min(...real);
@@ -76,7 +78,7 @@ export function cellChartSvg(cells: number[], width = 515, height = 170): string
     .map((v) => {
       const y = yOf(v);
       return `<line x1="${left}" x2="${width - 4}" y1="${y.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${COLORS.line}" stroke-width="0.6"/>
-<text x="${left - 4}" y="${(y + 3).toFixed(2)}" text-anchor="end" font-size="7" fill="${COLORS.muted}">${v.toFixed(3)}</text>`;
+<text x="${left - 4}" y="${(y + 3).toFixed(2)}" text-anchor="end" font-size="7" fill="${COLORS.muted}">${esc(formatNumber(locale, v, 3))}</text>`;
     })
     .join('');
 
