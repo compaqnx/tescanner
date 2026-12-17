@@ -83,6 +83,17 @@ function applyTheme(theme: ThemePreference, brandColor: string): void {
   const dark = isDarkMode(theme);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.classList.toggle('dark', dark);
+  const barColor = dark ? '#111114' : '#ffffff';
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length > 0) {
+    metas[0]!.removeAttribute('media');
+    metas[0]!.setAttribute('content', barColor);
+    for (let i = 1; i < metas.length; i += 1) {
+      metas[i]!.remove();
+    }
+  }
+  const iosBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (iosBar) iosBar.setAttribute('content', dark ? 'black' : 'default');
   applyBrandingCss(brandColor, dark);
 }
 

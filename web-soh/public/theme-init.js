@@ -4,6 +4,17 @@
     var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.classList.toggle('dark', dark);
+    var themeColor = dark ? '#111114' : '#ffffff';
+    var themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+    if (themeMetas.length > 0) {
+      themeMetas[0].removeAttribute('media');
+      themeMetas[0].setAttribute('content', themeColor);
+      for (var i = 1; i < themeMetas.length; i++) {
+        themeMetas[i].parentNode && themeMetas[i].parentNode.removeChild(themeMetas[i]);
+      }
+    }
+    var iosBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (iosBar) iosBar.setAttribute('content', dark ? 'black' : 'default');
     var tz = '';
     try {
       tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
