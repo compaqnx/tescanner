@@ -914,7 +914,7 @@ function ExportCard() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'evxscanner-web-soh-updated.zip';
+      a.download = 'sohastic-ev-web-soh-updated.zip';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -934,7 +934,7 @@ function ExportCard() {
       const buffer = await fetchZipBuffer();
       const b64 = bytesToBase64(new Uint8Array(buffer));
       const script = [
-        "cat <<'EOF' | (base64 -d 2>/dev/null || base64 -D) > evxscanner-web-soh-updated.zip && unzip -o evxscanner-web-soh-updated.zip -d .",
+        "cat <<'EOF' | (base64 -d 2>/dev/null || base64 -D) > sohastic-ev-web-soh-updated.zip && unzip -o sohastic-ev-web-soh-updated.zip -d .",
         b64,
         'EOF',
       ].join('\n');

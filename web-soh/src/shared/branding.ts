@@ -9,7 +9,7 @@ export interface Branding {
   logoDataUrl: string | null;
 }
 
-export const DEFAULT_SITE_NAME = 'EVxScanner EV Health';
+export const DEFAULT_SITE_NAME = 'Sohastic EV';
 export const DEFAULT_BRAND_COLOR = '#1e50ff';
 
 export const DEFAULT_BRANDING: Branding = {
@@ -152,7 +152,7 @@ export function deriveBrandPalette(hex: string): DerivedPalette {
   };
 }
 
-export const BRANDING_STORAGE_KEY = 'evxscanner_branding_v1';
+export const BRANDING_STORAGE_KEY = 'sohastic_branding_v1';
 
 export function applyBrandingCss(brandColor: string, isDark?: boolean): void {
   const doc = (

@@ -28,7 +28,7 @@
           : 'en';
     document.documentElement.lang = lang;
 
-    var rawBrand = localStorage.getItem('evxscanner_branding_v1');
+    var rawBrand = localStorage.getItem('sohastic_branding_v1');
     if (rawBrand) {
       var parsed = JSON.parse(rawBrand);
       if (parsed && typeof parsed.brandColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.brandColor)) {

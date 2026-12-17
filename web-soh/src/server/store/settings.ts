@@ -79,7 +79,7 @@ export class SettingsStore {
       // Unknown or invalid stored keys fall back to the defaults instead of failing startup.
       const stored = SettingsPatchSchema.safeParse(JSON.parse(row.value));
       const data = stored.success ? { ...stored.data } : {};
-      if (data.siteName === 'TeScanner EV Health') {
+      if (data.siteName === 'TeScanner EV Health' || data.siteName === 'EVxScanner EV Health') {
         data.siteName = this.defaults.siteName;
       }
       return { ...this.defaults, ...data };

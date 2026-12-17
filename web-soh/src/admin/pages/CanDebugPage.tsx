@@ -23,7 +23,7 @@ function formatTraceAsPlainText(session: CanDebugSessionDetail): string {
   const vehicle = [session.make, session.model, session.year].filter(Boolean).join(' ') || session.profileId || 'Unknown EV';
   const lines: string[] = [
     '============================================================',
-    'EVxScanner CAN / OBD-II Debug Session',
+    'Sohastic EV CAN / OBD-II Debug Session',
     '============================================================',
     `Session ID : ${session.id}`,
     `Timestamp  : ${new Date(session.ts).toISOString()}`,

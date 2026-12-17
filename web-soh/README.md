@@ -1,4 +1,4 @@
-# EVxScanner EV Health — browser battery SOH scanner
+# Sohastic EV — browser battery SOH scanner
 
 A web app that reads an electric car's high-voltage battery data **directly from the
 browser** through an ELM327-compatible OBD adapter (vGate iCar / vLinker, OBDLink CX,

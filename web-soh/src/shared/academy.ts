@@ -87,11 +87,11 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         paragraphs: {
           en: [
             'Individual NMC/NCA pouch or cylindrical cells operate between roughly 3.0 V (empty) and 4.2 V (full), while LFP cells sit around 2.5–3.65 V. Connecting cells in series (e.g., 96s) adds voltage up to ~350–400 V (or ~700–800 V on E-GMP/Taycan platforms). Connecting cells in parallel (e.g., 2p or 3p) multiplies amp-hour capacity and current capability.',
-            'During an EVxScanner read, each reported cell bar represents one series group (brick). A healthy 96s pack reports 96 synchronized voltages whose sum equals the measured Pack Voltage.',
+            'During an Sohastic EV read, each reported cell bar represents one series group (brick). A healthy 96s pack reports 96 synchronized voltages whose sum equals the measured Pack Voltage.',
           ],
           ro: [
             'Celulele individuale NMC/NCA funcționează între aproximativ 3,0 V (descărcat) și 4,2 V (plin), iar celulele LFP între 2,5 și 3,65 V. Legarea în serie (ex. 96s) însumează tensiunea până la ~350–400 V (sau ~700–800 V pe platformele E-GMP/800V). Legarea în paralel (2p, 3p) multiplică capacitatea în Ah și curentul suportat.',
-            'În timpul scanării cu EVxScanner, fiecare bară de celulă reprezintă un grup serie. Într-un pachet de 96s, suma celor 96 de tensiuni individuale este egală cu tensiunea totală a pachetului.',
+            'În timpul scanării cu Sohastic EV, fiecare bară de celulă reprezintă un grup serie. Într-un pachet de 96s, suma celor 96 de tensiuni individuale este egală cu tensiunea totală a pachetului.',
           ],
         },
         metrics: [
@@ -147,8 +147,8 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
       ro: 'Cum funcționează BMS-ul: SOH %, SoC afișat vs. SoC BMS și rezervele ascunse',
     },
     summary: {
-      en: 'Why dashboard percentage never reaches true 0% or 100% cell limits, how EVxScanner calculates State of Health (SOH), and why SOH can jump slightly after calibration.',
-      ro: 'De ce procentul din bord nu atinge limitele fizice reale 0% sau 100%, cum calculează EVxScanner starea de sănătate (SOH) și de ce SOH poate varia ușor după recalibrare.',
+      en: 'Why dashboard percentage never reaches true 0% or 100% cell limits, how Sohastic EV calculates State of Health (SOH), and why SOH can jump slightly after calibration.',
+      ro: 'De ce procentul din bord nu atinge limitele fizice reale 0% sau 100%, cum calculează Sohastic EV starea de sănătate (SOH) și de ce SOH poate varia ușor după recalibrare.',
     },
     keyTakeaways: {
       en: [
@@ -209,8 +209,8 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
       ro: 'Echilibrul tensiunilor pe celule (mV) și identificarea unei celule slabe',
     },
     summary: {
-      en: 'How to read EVxScanner’s cell voltage bar chart, healthy vs. warning mV thresholds, resting vs. load sag behavior, and why Hyundai/Kia read in 20 mV steps.',
-      ro: 'Cum citești graficul de celule din EVxScanner, pragurile normale vs. problematice în mV, căderea de tensiune în sarcină și pasul de 20 mV la Hyundai/Kia.',
+      en: 'How to read Sohastic EV’s cell voltage bar chart, healthy vs. warning mV thresholds, resting vs. load sag behavior, and why Hyundai/Kia read in 20 mV steps.',
+      ro: 'Cum citești graficul de celule din Sohastic EV, pragurile normale vs. problematice în mV, căderea de tensiune în sarcină și pasul de 20 mV la Hyundai/Kia.',
     },
     keyTakeaways: {
       en: [
@@ -318,11 +318,11 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         paragraphs: {
           en: [
             'Lithium-ion chemistry ages fastest when stored hot (>40 °C at high SoC) and loses temporary power when cold (<5 °C). Modern thermal loops link a coolant pump, radiator, AC refrigerant chiller, and PTC heater or heat pump to keep modules close to 15–35 °C.',
-            'Check EVxScanner’s "Module temperatures" section after a drive or fast charge: uniform temperatures within 2–4 °C confirm healthy coolant flow across every module.',
+            'Check Sohastic EV’s "Module temperatures" section after a drive or fast charge: uniform temperatures within 2–4 °C confirm healthy coolant flow across every module.',
           ],
           ro: [
             'Chimia Li-Ion îmbătrânește cel mai repede când stă caldă (>40 °C la SoC ridicat) și pierde putere temporar la rece (<5 °C). Buclele moderne combină pompa de antigel, schimbătorul AC (chiller) și încălzitorul PTC/pompa de căldură pentru a menține celulele între 15 și 35 °C.',
-            'Verifică secțiunea „Temperaturi” din EVxScanner: valori apropiate în 2–4 °C confirmă o circulație uniformă a lichidului de răcire.',
+            'Verifică secțiunea „Temperaturi” din Sohastic EV: valori apropiate în 2–4 °C confirmă o circulație uniformă a lichidului de răcire.',
           ],
         },
         metrics: [
@@ -377,12 +377,12 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
     keyTakeaways: {
       en: [
         'During AC charging, the car’s On-Board Charger (OBC) converts grid AC to HV DC (3.7–22 kW); during DC fast charging, the station bypasses the OBC via dedicated DC contactors.',
-        'Using equivalent full cycles (Total Charged kWh ÷ Pack kWh) and DC charging % in EVxScanner reveals how hard a used EV was driven or fleet-charged.',
+        'Using equivalent full cycles (Total Charged kWh ÷ Pack kWh) and DC charging % in Sohastic EV reveals how hard a used EV was driven or fleet-charged.',
         'Repeatedly fast-charging while cold or sitting at 100% in summer heat causes more ageing than odometer kilometers alone.',
       ],
       ro: [
         'La AC, încărcătorul intern OBC convertește curentul alternativ în DC (3,7–22 kW); la DC rapid, stația ocolește OBC-ul prin contactoarele directe DC.',
-        'Ciclurile echivalente (Total kWh încărcați ÷ Capacitate pachet) și ponderea DC din EVxScanner arată cât de intens a fost exploatată bateria unui EV second-hand.',
+        'Ciclurile echivalente (Total kWh încărcați ÷ Capacitate pachet) și ponderea DC din Sohastic EV arată cât de intens a fost exploatată bateria unui EV second-hand.',
         'Încărcările rapide dese pe baterie rece sau staționarea la 100% în căldură degradează mai mult decât kilometrajul în sine.',
       ],
     },
@@ -403,8 +403,8 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
       },
       {
         heading: {
-          en: '2. Reading cycle life & DC share in EVxScanner',
-          ro: '2. Interpretarea ciclurilor și a ponderii DC în EVxScanner',
+          en: '2. Reading cycle life & DC share in Sohastic EV',
+          ro: '2. Interpretarea ciclurilor și a ponderii DC în Sohastic EV',
         },
         paragraphs: {
           en: [
@@ -447,8 +447,8 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
     sections: [
       {
         heading: {
-          en: '1. Understanding kΩ isolation readings in EVxScanner',
-          ro: '1. Interpretarea valorilor de izolație (kΩ) în EVxScanner',
+          en: '1. Understanding kΩ isolation readings in Sohastic EV',
+          ro: '1. Interpretarea valorilor de izolație (kΩ) în Sohastic EV',
         },
         paragraphs: {
           en: [
@@ -484,11 +484,11 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
       items: {
         en: [
           'Never touch, unplug, or probe orange high-voltage connectors without certified CAT III 1000V insulating gloves, HV shutdown verification (MSD pulled + 10 min capacitor discharge), and proper training.',
-          'OBD-II diagnostics via EVxScanner are 100% passive/low-voltage and read isolation values safely from the cabin without touching any HV components.',
+          'OBD-II diagnostics via Sohastic EV are 100% passive/low-voltage and read isolation values safely from the cabin without touching any HV components.',
         ],
         ro: [
           'Nu atinge și nu deconecta niciodată cabluri portocalii de înaltă tensiune fără mănuși izolante certificate (1000V), procedură de deconectare MSD + așteptare descărcare condensatori și pregătire de specialitate.',
-          'Scanarea OBD-II prin EVxScanner lucrează exclusiv pe magistrala sigură de joasă tensiune din habitaclu.',
+          'Scanarea OBD-II prin Sohastic EV lucrează exclusiv pe magistrala sigură de joasă tensiune din habitaclu.',
         ],
       },
     },
@@ -528,7 +528,7 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         },
         paragraphs: {
           en: [
-            'Some models (like older VW e-Golf / Nissan Leaf / generic OBD) report current usable kWh without broadcasting original factory net size. If EVxScanner says "Not enough data" or an implausible SOH, use the "Complete the report" box to pick your exact trim kWh.',
+            'Some models (like older VW e-Golf / Nissan Leaf / generic OBD) report current usable kWh without broadcasting original factory net size. If Sohastic EV says "Not enough data" or an implausible SOH, use the "Complete the report" box to pick your exact trim kWh.',
             'Also note cold-soak: scanning a 0 °C pack reduces live energy remaining compared to 20 °C, though direct BMS SOH counters are usually temperature-compensated.',
           ],
           ro: [
@@ -544,10 +544,10 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         },
         paragraphs: {
           en: [
-            'Most EV manufacturers guarantee ≥70% capacity retention for 8 years / 160,000 km. If SOH drops below ~72–75% within warranty, or if one module causes premature turtle-mode cutoffs at 15–20% SoC accompanied by DTCs, save your EVxScanner PDF report + scan history trend before visiting an authorized service center.',
+            'Most EV manufacturers guarantee ≥70% capacity retention for 8 years / 160,000 km. If SOH drops below ~72–75% within warranty, or if one module causes premature turtle-mode cutoffs at 15–20% SoC accompanied by DTCs, save your Sohastic EV PDF report + scan history trend before visiting an authorized service center.',
           ],
           ro: [
-            'Majoritatea producătorilor garantează minim 70% capacitate timp de 8 ani sau 160.000 km. Dacă SOH scade sub ~72–75% în perioada de garanție sau o celulă slabă oprește mașina prematur la 15–20% SoC cu erori stocate, salvează raportul PDF EVxScanner și istoricul scanărilor pentru prezentarea la service.',
+            'Majoritatea producătorilor garantează minim 70% capacitate timp de 8 ani sau 160.000 km. Dacă SOH scade sub ~72–75% în perioada de garanție sau o celulă slabă oprește mașina prematur la 15–20% SoC cu erori stocate, salvează raportul PDF Sohastic EV și istoricul scanărilor pentru prezentarea la service.',
           ],
         },
       },
@@ -558,13 +558,13 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         en: [
           'Drive the EV safely down below 15% SoC (avoid deep 0% drain) and inspect cell delta under light acceleration — note the lowest cell number.',
           'Slow-charge on AC (not DC) continuously to 100% and keep plugged in 2–4 extra hours so passive BMS bleed resistors balance high cells.',
-          'Wait 30 minutes unplugged in READY/Park at ~20 °C and run a second EVxScanner scan to compare SOH % and Delta mV.',
+          'Wait 30 minutes unplugged in READY/Park at ~20 °C and run a second Sohastic EV scan to compare SOH % and Delta mV.',
           'If one cell remains >80 mV lower or shows elevated BMS cell deterioration % and fault codes (e.g. P0A80 / P1B7x), schedule a specialist pack/module inspection.',
         ],
         ro: [
           'Coboară în siguranță nivelul bateriei sub 15% SoC și notează numărul celulei cu tensiunea cea mai mică în sarcină ușoară.',
           'Încarcă lent pe AC continuu până la 100% și lasă mașina conectată încă 2–4 ore pentru echilibrarea pasivă completă.',
-          'Deconectează încărcătorul, așteaptă 30 de minute la temperatură moderată și repetă scanarea EVxScanner pentru a compara SOH % și Delta mV.',
+          'Deconectează încărcătorul, așteaptă 30 de minute la temperatură moderată și repetă scanarea Sohastic EV pentru a compara SOH % și Delta mV.',
           'Dacă aceeași celulă rămâne constant cu >80 mV mai jos sau apar coduri DTC (ex. P0A80 / P1B7x), programează o diagnoză de specialitate pe module.',
         ],
       },
@@ -606,7 +606,7 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         },
         paragraphs: {
           en: [
-            'When an EV wakes up and shows sudden cascades of HV warnings, ABS/brake errors, or fails to enter READY mode, always check the "12 V battery" row in EVxScanner or test with a multimeter first. Below ~11.8 V, low-voltage modules drop off the CAN bus mid-boot, causing BMS interlock timeouts even when the HV pack is 100% healthy.',
+            'When an EV wakes up and shows sudden cascades of HV warnings, ABS/brake errors, or fails to enter READY mode, always check the "12 V battery" row in Sohastic EV or test with a multimeter first. Below ~11.8 V, low-voltage modules drop off the CAN bus mid-boot, causing BMS interlock timeouts even when the HV pack is 100% healthy.',
             'While the car is in READY mode, the DC-DC converter charges the 12V battery at ~13.5–14.8 V. If 12V voltage stays at 12.2 V even in READY mode, check the DC-DC converter fuse/output.',
           ],
           ro: [
@@ -640,12 +640,12 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         paragraphs: {
           en: [
             '• P0AA6 / P0AA1 / P0AA4: Hybrid/EV Battery Voltage System Isolation Fault or Contactor Stuck Closed/Open — inspect HV accessories, coolant leaks, and contactor weld history.',
-            '• P0A80 / P1B70–P1B96 / P0Bxx: Cell block weak, voltage sensor sense-wire open, or pack replacement warning — inspect EVxScanner cell bar chart for outliers.',
+            '• P0A80 / P1B70–P1B96 / P0Bxx: Cell block weak, voltage sensor sense-wire open, or pack replacement warning — inspect Sohastic EV cell bar chart for outliers.',
             '• U0111 / U0100: Lost communication with Battery Energy Control Module (BMS) — verify 12V power, CAN termination, and adapter vehicle profile selection.',
           ],
           ro: [
             '• P0AA6 / P0AA1 / P0AA4: Defect de izolație HV sau contactor blocat închis/deschis — verifică accesoriile HV, posibile scurgeri și istoricul contactoarelor.',
-            '• P0A80 / P1B70–P1B96 / P0Bxx: Bloc/celulă slabă sau fir de măsură întrerupt — verifică în EVxScanner celula cu tensiunea ieșită din comun.',
+            '• P0A80 / P1B70–P1B96 / P0Bxx: Bloc/celulă slabă sau fir de măsură întrerupt — verifică în Sohastic EV celula cu tensiunea ieșită din comun.',
             '• U0111 / U0100: Lipsă comunicare cu modulul BMS — verifică alimentarea 12V, magistrala CAN și profilul vehiculului selectat.',
           ],
         },
@@ -657,13 +657,13 @@ export const ACADEMY_ARTICLES: AcademyArticle[] = [
         en: [
           'Verify vehicle is fully in READY mode (green car icon), in Park, with all other phone OBD apps force-closed.',
           'Check 12V battery voltage (>12.3 V key-on / >13.4 V READY) before replacing expensive HV components.',
-          'Save confirmed vs. pending DTC codes and export a full EVxScanner PDF report before clearing codes, so technicians keep exact freeze-frame evidence.',
+          'Save confirmed vs. pending DTC codes and export a full Sohastic EV PDF report before clearing codes, so technicians keep exact freeze-frame evidence.',
           'If Web Bluetooth drops mid-read or returns 2101 / NO DATA, switch to manual vehicle selection and use a genuine vLinker / OBDLink BLE or USB-C CAN-FD adapter.',
         ],
         ro: [
           'Asigură-te că vehiculul este în modul READY, în Park, și închide alte aplicații OBD de pe telefon.',
           'Măsoară bateria de 12V (>12,3 V în repaus / >13,4 V în READY) înainte de a schimba piese scumpe de înaltă tensiune.',
-          'Salvează codurile DTC confirmate și descarcă raportul PDF din EVxScanner înainte de ștergerea erorilor.',
+          'Salvează codurile DTC confirmate și descarcă raportul PDF din Sohastic EV înainte de ștergerea erorilor.',
           'Dacă conexiunea OBD cade sau returnează 2101 / NO DATA, alege manual modelul și folosește un adaptor original vLinker / OBDLink BLE sau USB-C CAN-FD.',
         ],
       },

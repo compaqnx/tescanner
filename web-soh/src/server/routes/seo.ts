@@ -183,7 +183,7 @@ const ROUTES: Record<string, RouteSeoSpec> = {
   },
   '/academy': {
     path: '/academy',
-    title: 'EV High-Voltage (HV) Academy & Troubleshooting — EVxScanner',
+    title: 'EV High-Voltage (HV) Academy & Troubleshooting — Sohastic EV',
     description:
       'Comprehensive indexed guides explaining how EV high-voltage battery packs, BMS SOH estimation, cell balancing, cooling loops, isolation safety, and HV fault troubleshooting work.',
     robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',

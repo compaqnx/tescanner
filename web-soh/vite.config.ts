@@ -64,8 +64,8 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       manifest: {
         id: '/',
-        name: 'EVxScanner EV Health',
-        short_name: 'EVxScanner',
+        name: 'Sohastic EV',
+        short_name: 'Sohastic EV',
         description: 'Browser-based EV battery State of Health (SOH) scanner via Web Bluetooth and USB OBD-II adapters.',
         theme_color: '#111114',
         background_color: '#111114',

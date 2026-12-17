@@ -208,7 +208,7 @@ describe('Debug CAN capture, separate DB context, and admin management', () => {
       expect(exported.statusCode).toBe(200);
       expect(exported.headers['content-type']).toContain('text/plain');
       expect(exported.headers['content-disposition']).toContain('.txt');
-      expect(exported.body).toContain('EVxScanner CAN / OBD-II Debug Session');
+      expect(exported.body).toContain('Sohastic EV CAN / OBD-II Debug Session');
       expect(exported.body).toContain('TX    > ATZ');
 
       const delOne = await app.inject({
