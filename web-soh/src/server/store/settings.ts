@@ -56,6 +56,8 @@ export const SettingsSchema = z.strictObject({
   autoDetectVehicle: z.boolean().default(true),
   /** When true, scans capture raw OBD/CAN TX/RX debug traces into the separate CAN debug DB. */
   debugCanEnabled: z.boolean().default(false),
+  /** Allow users without an OBD adapter to estimate battery SOH from charging sessions & inputs. */
+  manualEstimateEnabled: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const SettingsPatchSchema = SettingsSchema.partial();

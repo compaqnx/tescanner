@@ -16,6 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { assess } from '../../shared/health.js';
 import { DEFAULT_SITE_NAME } from '../../shared/branding.js';
+import { estimateManualBatterySoh, ManualEstimateInputSchema } from '../../shared/manualSoh.js';
 import { ScanReportSchema, TransportKindSchema, type ScanReport } from '../../shared/report.js';
 import { entitlements } from '../../shared/tiers.js';
 import { enabledProviders } from '../oauth.js';
@@ -142,6 +143,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       shopEnabled: settings.shopEnabled,
       autoDetectVehicle: settings.autoDetectVehicle,
       debugCanEnabled: settings.debugCanEnabled,
+      manualEstimateEnabled: settings.manualEstimateEnabled,
       visitorCountry,
       shopConfig: pricing
         ? {
@@ -329,6 +331,46 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       }
       const saved = store.canDebug.add(parsed.data);
       return reply.code(201).send({ recorded: true, id: saved.id, messageCount: saved.messageCount });
+    },
+  );
+
+  app.post(
+    '/api/manual-estimate',
+    { preHandler: requireClient, bodyLimit: 18 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
+      const settings = store.settings.get();
+      if (!settings.manualEstimateEnabled) {
+        return reply.code(403).send({ error: 'manual estimation is disabled' });
+      }
+      const parsed = ManualEstimateInputSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid manual estimate input',
+          issues: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`),
+        });
+      }
+      const result = estimateManualBatterySoh(parsed.data);
+      const caller = ctx.caller(request);
+      ctx.log(request, {
+        level: 'info',
+        type: 'manual.estimated',
+        message: `Manual SOH estimate: ${result.vehicleLabel}${
+          result.estimatedSohPct !== null ? ` · ${result.estimatedSohPct}%` : ''
+        } (${result.chargingSummary.sessionCount} sessions, ${result.chargingSummary.attachedMediaCount} media)`,
+        data: {
+          profileId: parsed.data.vehicle.profileId ?? null,
+          sohPct: result.estimatedSohPct,
+          confidenceLevel: result.confidenceLevel,
+          sessions: result.chargingSummary.sessionCount,
+          media: result.chargingSummary.attachedMediaCount,
+        },
+        ...logFields(request),
+      });
+      if (result.estimatedSohPct !== null) {
+        ctx.countVisit(request, caller.tier === 'visitor' ? 'visitor' : caller.tier);
+      }
+      return reply.code(200).send({ result });
     },
   );
 

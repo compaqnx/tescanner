@@ -1,6 +1,7 @@
 /** Calls to the report service. Same-origin only; cookies are HttpOnly. */
 import type { Branding } from '../shared/branding';
 import type { HistoryPoint } from '../shared/history';
+import type { ManualEstimateInput, ManualEstimateResult } from '../shared/manualSoh';
 import type { ScanReport } from '../shared/report';
 import type { Order, PaymentMethod, Product, ShopCurrency, ShopPublicConfig } from '../shared/shop';
 import type { Entitlements, Tier } from '../shared/tiers';
@@ -33,6 +34,7 @@ export interface SessionInfo {
   shopEnabled?: boolean;
   autoDetectVehicle?: boolean;
   debugCanEnabled?: boolean;
+  manualEstimateEnabled?: boolean;
   visitorCountry?: string | null;
   shopConfig?: ShopPublicConfig | null;
   publicStats?: { finishedScans: number; topModels?: PublicModelStat[] } | null;
@@ -408,4 +410,9 @@ export const submitFeedback = (input: {
     verdict?: string;
   };
 }) => call<{ id: string; kind: 'like' | 'issue'; duplicate: boolean; totalLikes: number }>('POST', '/api/feedback', input);
+
+// ------------------------------------------------------------- manual SOH estimation
+
+export const submitManualEstimate = (input: ManualEstimateInput) =>
+  call<{ result: ManualEstimateResult }>('POST', '/api/manual-estimate', input);
 

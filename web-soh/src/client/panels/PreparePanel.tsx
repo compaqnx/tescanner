@@ -35,6 +35,8 @@ interface Props {
   onCapacity(capacity: number | null): void;
   onContinue(): void;
   autoDetectEnabled?: boolean;
+  manualEstimateEnabled?: boolean;
+  onOpenManualEstimate?(): void;
   shopEnabled?: boolean;
   onOpenShop?(): void;
 }
@@ -47,6 +49,8 @@ export function PreparePanel({
   onCapacity,
   onContinue,
   autoDetectEnabled = true,
+  manualEstimateEnabled = true,
+  onOpenManualEstimate,
   shopEnabled = true,
   onOpenShop,
 }: Props) {
@@ -183,6 +187,23 @@ export function PreparePanel({
             )}
           </div>
         </Card>
+
+        {manualEstimateEnabled && onOpenManualEstimate && (
+          <Card title={t('prepare.noObdTitle')} icon="calculator" className="bg-[var(--surface-2)]">
+            <div className="space-y-3">
+              <p className="text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">{t('prepare.noObdBody')}</p>
+              <button
+                type="button"
+                onClick={onOpenManualEstimate}
+                className="btn-base btn-secondary w-full sm:w-auto !min-h-[40px] text-xs"
+              >
+                <Icon name="calculator" size={14} />
+                <span>{t('prepare.noObdAction')}</span>
+                <Icon name="arrowRight" size={13} />
+              </button>
+            </div>
+          </Card>
+        )}
 
         <HardwareGuide mode="compact" shopEnabled={shopEnabled} onOpenShop={onOpenShop} />
       </div>

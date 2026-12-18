@@ -28,6 +28,7 @@ export interface HeaderNav {
   accountAvatarUrl?: string | null;
   shopEnabled?: boolean;
   autoDetectEnabled?: boolean;
+  manualEstimateEnabled?: boolean;
   cartCount?: number;
   onOpenCart?(): void;
   onSelectProfile?(profile: ProfileId | 'auto'): void;
@@ -208,6 +209,7 @@ export function Header({
   const cartCount = nav?.cartCount ?? 0;
   const shopEnabled = nav?.shopEnabled !== false;
   const autoDetectEnabled = nav?.autoDetectEnabled !== false;
+  const manualEstimateEnabled = nav?.manualEstimateEnabled !== false;
   const showAccountDropdown = Boolean(nav?.accounts || onLogout);
 
   const mobileDrawer =
@@ -258,6 +260,19 @@ export function Header({
                   <span>{t('nav.scanner')}</span>
                   <Icon name="arrowRight" size={15} />
                 </button>
+
+                {manualEstimateEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/estimate')}
+                    className={`w-full flex items-center justify-between rounded-[6px] px-3 py-2.5 text-sm font-semibold transition-colors ${
+                      nav?.path === '/estimate' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text)] hover:bg-[var(--surface-2)]'
+                    }`}
+                  >
+                    <span>{t('nav.estimate')}</span>
+                    <Icon name="arrowRight" size={15} />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -573,6 +588,20 @@ export function Header({
                   </div>
                 )}
               </div>
+
+              {manualEstimateEnabled && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/estimate')}
+                  className={`py-1.5 text-sm whitespace-nowrap shrink-0 transition-colors ${
+                    nav?.path === '/estimate'
+                      ? 'text-[var(--text)] font-semibold'
+                      : 'text-[var(--text-2)] font-medium hover:text-[var(--text)]'
+                  }`}
+                >
+                  {t('nav.estimate')}
+                </button>
+              )}
 
               <button
                 type="button"

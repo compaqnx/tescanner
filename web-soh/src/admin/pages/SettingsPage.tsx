@@ -326,6 +326,19 @@ export function SettingsPage() {
                 <span className="block text-xs text-[var(--text-2)]">{t('settings.debugCanHint')}</span>
               </span>
             </label>
+
+            <label className="flex items-start gap-3 text-sm cursor-pointer pt-2 border-t border-[var(--border)]">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                checked={draft.manualEstimateEnabled}
+                onChange={(e) => set('manualEstimateEnabled', e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <strong className="block text-[var(--text)]">{t('settings.manualEstimate')}</strong>
+                <span className="block text-xs text-[var(--text-2)]">{t('settings.manualEstimateHint')}</span>
+              </span>
+            </label>
           </div>
         </Card>
 

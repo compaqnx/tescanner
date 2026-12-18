@@ -254,6 +254,31 @@ const ROUTES: Record<string, RouteSeoSpec> = {
         <p>Resolve Bluetooth pairing failures, dropped browser scans, unknown SOH values, and learn how EV battery diagnostics and Battery Passports work.</p>
       </main>`,
   },
+  '/estimate': {
+    path: '/estimate',
+    title: 'Manual EV Battery SOH Estimator (No OBD Required) — Sohastic EV',
+    description:
+      'Estimate your electric vehicle high-voltage battery State of Health (SOH) without an OBD-II adapter using real charging sessions, efficiency losses, trip consumption, and rated range.',
+    robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+    ogType: 'website',
+    jsonLd: (origin, siteName) => [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        name: `${siteName} — Manual EV Battery SOH Estimator`,
+        url: `${origin}/estimate`,
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'Any Web Browser',
+        description:
+          'Estimate EV battery capacity retention, usable kWh, confidence bounds, and charging efficiency from charging sessions without an OBD-II dongle.',
+      },
+    ],
+    noscriptHtml: (siteName) => `
+      <main style="max-width:860px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6">
+        <h1>Manual EV Battery SOH Estimator — ${escapeHtml(siteName)}</h1>
+        <p>Don&apos;t have an OBD-II adapter? Estimate EV battery health (SOH %) and remaining usable kWh from your AC/DC charging sessions, ambient temperature, trip efficiency, and range.</p>
+      </main>`,
+  },
   '/shop': {
     path: '/shop',
     title: 'OBD-II EV Scanners, Adapters & Harnesses — Sohastic Store',
@@ -360,7 +385,10 @@ function renderRouteHtml(template: string, spec: RouteSeoSpec, request: FastifyR
   const origin = resolveOrigin(request, ctx.config);
   const canonical = `${origin}${spec.path === '/' ? '/' : spec.path}`;
   const ogImage = `${origin}/og-image.svg`;
-  const robots = spec.path === '/shop' && !settings.shopEnabled ? 'noindex, follow' : spec.robots;
+  const robots =
+    (spec.path === '/shop' && !settings.shopEnabled) || (spec.path === '/estimate' && !settings.manualEstimateEnabled)
+      ? 'noindex, follow'
+      : spec.robots;
   const ldEntries = spec.jsonLd(origin, siteName, ctx);
   const ldHtml = ldEntries
     .map((entry) => `<script type="application/ld+json">${JSON.stringify(entry).replace(/</g, '\\u003c')}</script>`)
@@ -423,6 +451,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       'User-agent: *',
       'Allow: /',
       'Allow: /how-it-works',
+      'Allow: /estimate',
       'Allow: /academy',
       'Allow: /faq',
       'Allow: /shop',
@@ -481,6 +510,7 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
     const entries: Array<{ path: string; changefreq: string; priority: string }> = [
       { path: '/', changefreq: 'weekly', priority: '1.0' },
       { path: '/how-it-works', changefreq: 'monthly', priority: '0.9' },
+      ...(settings.manualEstimateEnabled ? [{ path: '/estimate', changefreq: 'monthly', priority: '0.9' }] : []),
       { path: '/academy', changefreq: 'monthly', priority: '0.9' },
       { path: '/faq', changefreq: 'monthly', priority: '0.8' },
       ...(settings.shopEnabled ? [{ path: '/shop', changefreq: 'weekly', priority: '0.8' }] : []),
@@ -534,6 +564,9 @@ export function registerSeoRoutes(app: FastifyInstance, ctx: Context): void {
       '',
       '## Key Pages',
       `- [EV Battery Scanner](${origin}/): Connect a Bluetooth LE or USB OBD-II adapter in Chrome/Edge to check SOH, cell voltages, temperatures, and DTCs.`,
+      ...(settings.manualEstimateEnabled
+        ? [`- [Manual SOH Estimator](${origin}/estimate): No OBD-II adapter? Estimate EV battery State of Health from charging sessions, efficiency losses, and range.`]
+        : []),
       `- [How It Works](${origin}/how-it-works): Supported adapters, diagnostic steps, and metric explanations.`,
       `- [EV HV Academy](${origin}/academy): Indexed technical guides on how EV HV packs, BMS, cell balancing, and HV fault troubleshooting work.`,
       `- [FAQs & Troubleshooting](${origin}/faq): Fixes for Bluetooth pairing, dropped scans, missing SOH data, and passport sharing.`,
@@ -604,7 +637,11 @@ export function registerSeoHtmlRoutes(app: FastifyInstance, ctx: Context, indexH
       ctx.countVisit(request, 'visitor', { pageView: true });
     }
     const html = renderRouteHtml(indexHtml, spec, request, ctx);
-    const robots = spec.path === '/shop' && !ctx.store.settings.get().shopEnabled ? 'noindex, follow' : spec.robots;
+    const robots =
+      (spec.path === '/shop' && !ctx.store.settings.get().shopEnabled) ||
+      (spec.path === '/estimate' && !ctx.store.settings.get().manualEstimateEnabled)
+        ? 'noindex, follow'
+        : spec.robots;
     return reply
       .code(200)
       .header('Content-Type', 'text/html; charset=utf-8')

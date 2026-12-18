@@ -15,6 +15,7 @@ import { AcademyPage } from '../pages/AcademyPage';
 import { FaqPage } from '../pages/FaqPage';
 import { HowItWorksPage } from '../pages/HowItWorksPage';
 import { LegalPage } from '../pages/LegalPage';
+import { ManualEstimatePage } from '../pages/ManualEstimatePage';
 import { AuthGate } from '../panels/AuthGate';
 import { ConnectPanel } from '../panels/ConnectPanel';
 import { PreparePanel, detectCompat } from '../panels/PreparePanel';
@@ -172,6 +173,11 @@ export function App() {
         title: `${t('how.title')} · ${baseName}`,
         desc: t('how.subtitle'),
         canonicalPath: '/how-it-works',
+      },
+      '/estimate': {
+        title: `${t('manual.title')} · ${baseName}`,
+        desc: t('manual.subtitle'),
+        canonicalPath: '/estimate',
       },
       '/academy': {
         title: `${t('academy.title')} · ${baseName}`,
@@ -370,6 +376,7 @@ export function App() {
 
   const accountLabel = session.user ? session.user.name || session.user.email : session.code?.label ?? null;
   const shopEnabled = session.shopEnabled !== false;
+  const manualEstimateEnabled = session.manualEstimateEnabled !== false;
 
   const goHome = () => {
     if (step === 'scan' || step === 'results' || scan.state) {
@@ -389,6 +396,7 @@ export function App() {
     accountAvatarUrl: session.user?.avatarUrl ?? null,
     shopEnabled,
     autoDetectEnabled,
+    manualEstimateEnabled,
     cartCount: cart.totalCount,
     onOpenCart: shopEnabled ? () => setCartOpen(true) : undefined,
     onSelectProfile: (next: ProfileId | 'auto') => {
@@ -431,6 +439,18 @@ export function App() {
         {siteTitle} · {leadWithHowItWorks}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-4 text-[var(--text-2)] font-medium">
+        {manualEstimateEnabled && (
+          <>
+            <button
+              type="button"
+              onClick={() => go('/estimate')}
+              className="hover:text-[var(--accent)] transition-colors underline underline-offset-2 decoration-[color-mix(in_srgb,var(--border)_80%,transparent)]"
+            >
+              {t('nav.estimate')}
+            </button>
+            <span>·</span>
+          </>
+        )}
         <button
           type="button"
           onClick={() => go('/academy')}
@@ -530,6 +550,32 @@ export function App() {
     );
   }
 
+
+  if (path === '/estimate') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[var(--bg)]">
+        <Header company={session.company} onLogout={signOut} nav={nav} />
+        {maintenance}
+        <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
+          <ManualEstimatePage
+            enabled={manualEstimateEnabled}
+            onStartObd={() => {
+              setStep('connect');
+              go('/');
+            }}
+            onStartDemo={() => {
+              go('/');
+              startDemoScan();
+            }}
+            shopEnabled={shopEnabled}
+            onOpenShop={() => go('/shop')}
+          />
+        </main>
+        {footer}
+        {cartDrawer}
+      </div>
+    );
+  }
 
   if (path === '/how-it-works') {
     return (
@@ -722,6 +768,19 @@ export function App() {
                   </button>
                 </div>
               )}
+              {manualEstimateEnabled && (
+                <div className="flex flex-wrap items-center gap-1.5 text-sm sm:text-base text-[var(--text-2)]">
+                  <span>{t('hero.noObdPrompt')}</span>
+                  <button
+                    type="button"
+                    onClick={() => go('/estimate')}
+                    className="font-semibold text-[var(--accent)] underline decoration-[color-mix(in_srgb,var(--accent)_45%,transparent)] underline-offset-4 hover:decoration-[var(--accent)] transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>{t('hero.noObdLink')}</span>
+                    <Icon name="arrowRight" size={13} />
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button type="button" className="btn-base btn-ink" onClick={() => setStep('connect')}>
                   <span>{t('hero.startScan')}</span>
@@ -731,6 +790,12 @@ export function App() {
                   <span>{t('hero.tryDemo')}</span>
                   <Icon name="arrowRight" size={15} />
                 </button>
+                {manualEstimateEnabled && (
+                  <button type="button" className="btn-base btn-secondary" onClick={() => go('/estimate')}>
+                    <Icon name="calculator" size={15} />
+                    <span>{t('prepare.noObdAction')}</span>
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -783,6 +848,8 @@ export function App() {
                 onCapacity={setCapacity}
                 onContinue={() => setStep('connect')}
                 autoDetectEnabled={autoDetectEnabled}
+                manualEstimateEnabled={manualEstimateEnabled}
+                onOpenManualEstimate={() => go('/estimate')}
                 shopEnabled={shopEnabled}
                 onOpenShop={() => go('/shop')}
               />
@@ -798,6 +865,8 @@ export function App() {
                 capacity={capacity}
                 onCapacity={setCapacity}
                 autoDetectEnabled={autoDetectEnabled}
+                manualEstimateEnabled={manualEstimateEnabled}
+                onOpenManualEstimate={() => go('/estimate')}
                 onConnected={onConnected}
                 onBack={() => setStep('prepare')}
                 onOpenFaq={() => go('/faq#troubleshooting')}

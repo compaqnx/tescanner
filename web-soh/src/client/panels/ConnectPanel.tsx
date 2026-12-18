@@ -21,6 +21,8 @@ interface Props {
   capacity: number | null;
   onCapacity(capacity: number | null): void;
   autoDetectEnabled?: boolean;
+  manualEstimateEnabled?: boolean;
+  onOpenManualEstimate?(): void;
   onConnected(transport: Transport, profileOverride?: ProfileId | 'auto'): void;
   onBack(): void;
   onOpenFaq?(): void;
@@ -38,6 +40,8 @@ export function ConnectPanel({
   capacity,
   onCapacity,
   autoDetectEnabled = true,
+  manualEstimateEnabled = true,
+  onOpenManualEstimate,
   onConnected,
   onBack,
   onOpenFaq,
@@ -310,6 +314,29 @@ export function ConnectPanel({
           </div>
         </div>
       </div>
+
+      {manualEstimateEnabled && onOpenManualEstimate && (
+        <div className="surface-card bg-[var(--surface-2)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <Icon name="calculator" size={18} />
+            </span>
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-sm font-bold text-[var(--text)]">{t('connect.noObdCardTitle')}</h3>
+              <p className="text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">{t('connect.noObdCardBody')}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenManualEstimate}
+            className="btn-base btn-secondary shrink-0 w-full sm:w-auto !min-h-[40px] text-xs"
+          >
+            <Icon name="calculator" size={14} />
+            <span>{t('connect.noObdCardAction')}</span>
+            <Icon name="arrowRight" size={13} />
+          </button>
+        </div>
+      )}
 
       <HardwareGuide
         mode="full"
