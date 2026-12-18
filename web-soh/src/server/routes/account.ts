@@ -31,7 +31,13 @@ import { hashPassword, issueToken, readToken, OAUTH_COOKIE, USER_PASSWORD_MIN_LE
 import type { Context } from '../context.js';
 import { canSendMail, resetMail, sendMail, verificationMail } from '../email.js';
 import { enabledProviders, finishAuth, OauthError, startAuth } from '../oauth.js';
-import { historyPoint } from '../../shared/history.js';
+import { historyPoint, manualHistoryPoint } from '../../shared/history.js';
+import {
+  buildManualVehicleKey,
+  estimateManualBatterySoh,
+  ManualEstimateInputSchema,
+  normalizeManualChemistry,
+} from '../../shared/manualSoh.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
 import { isEmailFormat, normalizeEmail, PROVIDERS, type Provider, type UserRecord } from '../store/users.js';
 
@@ -314,19 +320,189 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: Context): void 
     return store.reports.list({ ...query, userId: userOf(request).id });
   });
 
-  app.get('/api/account/cars', { preHandler: requireUser }, async (request) => ({ items: store.reports.carsOf(userOf(request).id) }));
+  app.get('/api/account/cars', { preHandler: requireUser }, async (request) => {
+    const userId = userOf(request).id;
+    const obdCars = store.reports.carsOf(userId);
+    const manualGroups = store.manualEstimates.vehiclesOf(userId);
+    const manualByVin = new Map(manualGroups.filter((g) => g.vin).map((g) => [g.vin!, g]));
+    const manualByKey = new Map(manualGroups.map((g) => [g.vehicleKey, g]));
+    const matchedKeys = new Set<string>();
+
+    const items = obdCars.map((car) => {
+      const fallbackKey = buildManualVehicleKey({
+        profileId: car.profileId,
+        customName: [car.make, car.model, car.year].filter(Boolean).join(' '),
+      });
+      const m = (car.vin ? manualByVin.get(car.vin) : undefined) ?? manualByKey.get(fallbackKey);
+      if (m) matchedKeys.add(m.vehicleKey);
+      return {
+        ...car,
+        chemistry: normalizeManualChemistry(car.chemistry, car.profileId),
+        manualCount: m?.manualCount ?? 0,
+        lastManualAt: m?.lastManualAt ?? null,
+        latestManualSoh: m?.latestManualSoh ?? null,
+        latestManualMargin: m?.latestManualMargin ?? null,
+        latestManualConfidence: m?.latestManualConfidence ?? null,
+        latestManualVerdict: m?.latestManualVerdict ?? null,
+        latestManualId: m?.latestManualId ?? null,
+      };
+    });
+
+    const manualOnly = manualGroups.filter((g) => !matchedKeys.has(g.vehicleKey));
+    return { items, manualVehicles: manualOnly };
+  });
 
   app.get('/api/account/cars/:reportId/history', { preHandler: requireUser }, async (request, reply) => {
     const reportId = (request.params as { reportId: string }).reportId;
-    const records = store.reports.carHistory(userOf(request).id, reportId);
+    const userId = userOf(request).id;
+
+    if (reportId.startsWith('manual:')) {
+      const manualId = reportId.slice('manual:'.length);
+      const anchor = store.manualEstimates.getSummaryOwned(userId, manualId);
+      if (!anchor) return reply.code(404).send({ error: 'not found' });
+      const manualRecords = store.manualEstimates.forCarHistory(userId, { vin: anchor.vin, vehicleKey: anchor.vehicleKey });
+      const obdRecords = anchor.vin
+        ? store.reports.forPassport(userId, { vin: anchor.vin, reportId: null }).slice().reverse()
+        : [];
+      const points = [
+        ...obdRecords.map((record) =>
+          historyPoint(record.id, record.scannedAt, store.reports.getReport(record.id), { soh: record.soh, verdict: record.verdict }),
+        ),
+        ...manualRecords.map((m) =>
+          manualHistoryPoint({
+            id: m.id,
+            measuredAt: m.measuredAt,
+            sohPct: m.estimatedSohPct,
+            verdict: m.verdict,
+            usableKwh: m.estimatedSohPct !== null ? Math.round((m.estimatedSohPct / 100) * m.originalUsableKwh * 10) / 10 : null,
+            originalUsableKwh: m.originalUsableKwh,
+            odometerKm: m.odometerKm,
+            confidenceLowPct: m.confidenceLowPct,
+            confidenceHighPct: m.confidenceHighPct,
+            marginPct: m.marginPct,
+            sessionCount: m.sessionCount,
+          }),
+        ),
+      ].sort((a, b) => a.scannedAt - b.scannedAt);
+      return {
+        car: { vin: anchor.vin, make: anchor.make, model: anchor.model ?? anchor.vehicleLabel, year: anchor.year },
+        points,
+      };
+    }
+
+    const records = store.reports.carHistory(userId, reportId);
     if (records.length === 0) return reply.code(404).send({ error: 'not found' });
     const newest = records[records.length - 1]!;
-    return {
-      car: { vin: newest.vin, make: newest.make, model: newest.model, year: newest.year },
-      points: records.map((record) =>
+    const manualRecords = newest.vin
+      ? store.manualEstimates.forCarHistory(userId, { vin: newest.vin })
+      : store.manualEstimates.forCarHistory(userId, {
+          vehicleKey: buildManualVehicleKey({
+            profileId: newest.profile,
+            customName: [newest.make, newest.model, newest.year].filter(Boolean).join(' '),
+          }),
+        });
+    const points = [
+      ...records.map((record) =>
         historyPoint(record.id, record.scannedAt, store.reports.getReport(record.id), { soh: record.soh, verdict: record.verdict }),
       ),
+      ...manualRecords.map((m) =>
+        manualHistoryPoint({
+          id: m.id,
+          measuredAt: m.measuredAt,
+          sohPct: m.estimatedSohPct,
+          verdict: m.verdict,
+          usableKwh: m.estimatedSohPct !== null ? Math.round((m.estimatedSohPct / 100) * m.originalUsableKwh * 10) / 10 : null,
+          originalUsableKwh: m.originalUsableKwh,
+          odometerKm: m.odometerKm,
+          confidenceLowPct: m.confidenceLowPct,
+          confidenceHighPct: m.confidenceHighPct,
+          marginPct: m.marginPct,
+          sessionCount: m.sessionCount,
+        }),
+      ),
+    ].sort((a, b) => a.scannedAt - b.scannedAt);
+    return {
+      car: { vin: newest.vin, make: newest.make, model: newest.model, year: newest.year },
+      points,
     };
+  });
+
+  // ------------------------------------------------ manual SOH measurements
+
+  app.get('/api/account/manual-estimates', { preHandler: requireUser }, async (request) => {
+    const query = z.object({ limit: z.coerce.number().int().min(1).max(200).optional() }).parse(request.query);
+    return { items: store.manualEstimates.listByUser(userOf(request).id, query.limit ?? 100) };
+  });
+
+  app.get('/api/account/manual-estimates/:id', { preHandler: requireUser }, async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const estimate = store.manualEstimates.getOwned(userOf(request).id, id);
+    if (!estimate) return reply.code(404).send({ error: 'not found' });
+    return reply.header('Cache-Control', 'no-store').send({ estimate });
+  });
+
+  app.post(
+    '/api/account/manual-estimates',
+    { preHandler: requireUser, bodyLimit: 18 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const settings = store.settings.get();
+      if (!settings.manualEstimateEnabled) {
+        return reply.code(403).send({ error: 'manual estimation is disabled' });
+      }
+      const parsed = ManualEstimateInputSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid manual estimate input',
+          issues: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`),
+        });
+      }
+      const user = userOf(request);
+      const result = estimateManualBatterySoh(parsed.data);
+      const estimate = store.manualEstimates.save(user.id, { input: parsed.data, result });
+      ctx.log(request, {
+        level: 'info',
+        type: 'manual.saved',
+        message: `Manual measurement saved: ${result.vehicleLabel}${result.estimatedSohPct !== null ? ` · ${result.estimatedSohPct}%` : ''}`,
+        data: { userId: user.id, sessions: result.chargingSummary.sessionCount, media: result.chargingSummary.attachedMediaCount },
+      });
+      return reply.code(201).send({ estimate, result });
+    },
+  );
+
+  app.put(
+    '/api/account/manual-estimates/:id',
+    { preHandler: requireUser, bodyLimit: 18 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const settings = store.settings.get();
+      if (!settings.manualEstimateEnabled) {
+        return reply.code(403).send({ error: 'manual estimation is disabled' });
+      }
+      const id = (request.params as { id: string }).id;
+      const parsed = ManualEstimateInputSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: 'invalid manual estimate input',
+          issues: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`),
+        });
+      }
+      const user = userOf(request);
+      const result = estimateManualBatterySoh(parsed.data);
+      const estimate = store.manualEstimates.save(user.id, { id, input: parsed.data, result });
+      if (!estimate) return reply.code(404).send({ error: 'not found' });
+      ctx.log(request, {
+        level: 'info',
+        type: 'manual.updated',
+        message: `Manual measurement updated: ${result.vehicleLabel}${result.estimatedSohPct !== null ? ` · ${result.estimatedSohPct}%` : ''}`,
+        data: { userId: user.id, sessions: result.chargingSummary.sessionCount, media: result.chargingSummary.attachedMediaCount },
+      });
+      return reply.code(200).send({ estimate, result });
+    },
+  );
+
+  app.delete('/api/account/manual-estimates/:id', { preHandler: requireUser }, async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    if (!store.manualEstimates.deleteOwned(userOf(request).id, id)) return reply.code(404).send({ error: 'not found' });
+    return reply.code(204).send();
   });
 
   app.get('/api/account/reports/:id/pdf', { preHandler: requireUser }, async (request, reply) => {

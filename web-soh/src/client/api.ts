@@ -1,7 +1,13 @@
 /** Calls to the report service. Same-origin only; cookies are HttpOnly. */
 import type { Branding } from '../shared/branding';
+import type { Verdict } from '../shared/health';
 import type { HistoryPoint } from '../shared/history';
-import type { ManualEstimateInput, ManualEstimateResult } from '../shared/manualSoh';
+import type {
+  BatteryChemistry,
+  ConfidenceLevel,
+  ManualEstimateInput,
+  ManualEstimateResult,
+} from '../shared/manualSoh';
 import type { ScanReport } from '../shared/report';
 import type { Order, PaymentMethod, Product, ShopCurrency, ShopPublicConfig } from '../shared/shop';
 import type { Entitlements, Tier } from '../shared/tiers';
@@ -70,6 +76,68 @@ export interface CarRow {
   soh: number | null;
   /** The newest scan of this car: what is shared when the car has no VIN. */
   latestReportId: string;
+  profileId?: string | null;
+  nominalCapacityKwh?: number | null;
+  odometerKm?: number | null;
+  chemistry?: BatteryChemistry | null;
+  manualCount?: number;
+  lastManualAt?: number | null;
+  latestManualSoh?: number | null;
+  latestManualMargin?: number | null;
+  latestManualConfidence?: ConfidenceLevel | null;
+  latestManualVerdict?: Verdict | null;
+  latestManualId?: string | null;
+}
+
+export interface ManualVehicleGroup {
+  vehicleKey: string;
+  vin: string | null;
+  profileId: string | null;
+  vehicleLabel: string;
+  make: string | null;
+  model: string | null;
+  year: number | null;
+  originalUsableKwh: number;
+  odometerKm: number | null;
+  chemistry: BatteryChemistry | null;
+  manualCount: number;
+  lastManualAt: number;
+  latestManualSoh: number | null;
+  latestManualMargin: number | null;
+  latestManualConfidence: ConfidenceLevel;
+  latestManualVerdict: Verdict;
+  latestManualId: string;
+}
+
+export interface ManualEstimateSummary {
+  id: string;
+  userId: number;
+  vin: string | null;
+  vehicleKey: string;
+  profileId: string | null;
+  vehicleLabel: string;
+  make: string | null;
+  model: string | null;
+  year: number | null;
+  originalUsableKwh: number;
+  odometerKm: number | null;
+  estimatedSohPct: number | null;
+  confidenceLowPct: number | null;
+  confidenceHighPct: number | null;
+  marginPct: number | null;
+  confidenceLevel: ConfidenceLevel;
+  confidenceScore: number;
+  verdict: Verdict;
+  sessionCount: number;
+  mediaCount: number;
+  measuredAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ManualEstimateDetail extends ManualEstimateSummary {
+  input: ManualEstimateInput;
+  result: ManualEstimateResult;
 }
 
 export interface Passport {
@@ -314,7 +382,7 @@ export const closeAccount = (password?: string) => call<void>('DELETE', '/api/ac
 
 export const myReports = (limit = 100) => call<{ items: ReportRow[]; total: number }>('GET', `/api/account/reports?limit=${limit}`);
 
-export const myCars = () => call<{ items: CarRow[] }>('GET', '/api/account/cars');
+export const myCars = () => call<{ items: CarRow[]; manualVehicles?: ManualVehicleGroup[] }>('GET', '/api/account/cars');
 
 export const deleteMyReport = (id: string) => call<void>('DELETE', `/api/account/reports/${encodeURIComponent(id)}`);
 
@@ -415,4 +483,19 @@ export const submitFeedback = (input: {
 
 export const submitManualEstimate = (input: ManualEstimateInput) =>
   call<{ result: ManualEstimateResult }>('POST', '/api/manual-estimate', input);
+
+export const myManualEstimates = (limit = 100) =>
+  call<{ items: ManualEstimateSummary[] }>('GET', `/api/account/manual-estimates?limit=${limit}`);
+
+export const getMyManualEstimate = (id: string) =>
+  call<{ estimate: ManualEstimateDetail }>('GET', `/api/account/manual-estimates/${encodeURIComponent(id)}`);
+
+export const saveMyManualEstimate = (input: ManualEstimateInput) =>
+  call<{ estimate: ManualEstimateSummary; result: ManualEstimateResult }>('POST', '/api/account/manual-estimates', input);
+
+export const updateMyManualEstimate = (id: string, input: ManualEstimateInput) =>
+  call<{ estimate: ManualEstimateSummary; result: ManualEstimateResult }>('PUT', `/api/account/manual-estimates/${encodeURIComponent(id)}`, input);
+
+export const deleteMyManualEstimate = (id: string) =>
+  call<void>('DELETE', `/api/account/manual-estimates/${encodeURIComponent(id)}`);
 

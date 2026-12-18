@@ -144,10 +144,14 @@ export function SessionMediaUpload({
   sessionId,
   media,
   onChange,
+  canUpload = false,
+  onRequireAuth,
 }: {
   sessionId: string;
   media: SessionMediaItem[];
   onChange(next: SessionMediaItem[]): void;
+  canUpload?: boolean;
+  onRequireAuth?(): void;
 }) {
   const { t } = usePreferences();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -157,6 +161,30 @@ export function SessionMediaUpload({
 
   const maxSizeMb = (MANUAL_MEDIA_MAX_FILE_BYTES / 1_000_000).toFixed(1);
   const atLimit = media.length >= MANUAL_MEDIA_MAX_PER_SESSION;
+
+  if (!canUpload) {
+    return (
+      <div className="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="space-y-0.5 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-2)]">
+            <Icon name="lock" size={13} />
+            <span>{t('manual.media.lockedTitle')}</span>
+          </div>
+          <p className="text-[11px] text-[var(--text-3)]">{t('manual.media.lockedHint')}</p>
+        </div>
+        {onRequireAuth && (
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs shrink-0"
+          >
+            <Icon name="lock" size={13} />
+            <span>{t('manual.auth.signInBtn')}</span>
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const onFilesSelected = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);

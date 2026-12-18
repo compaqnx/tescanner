@@ -255,6 +255,40 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE users ADD COLUMN avatar_url TEXT;
   `,
+
+  // 10 — user-owned manual battery SOH measurements (multi-session logs + attached proof media).
+  `
+  CREATE TABLE manual_estimates (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    vin TEXT,
+    vehicle_key TEXT NOT NULL,
+    profile_id TEXT,
+    vehicle_label TEXT NOT NULL,
+    make TEXT,
+    model TEXT,
+    year INTEGER,
+    original_usable_kwh REAL NOT NULL,
+    odometer_km REAL,
+    estimated_soh_pct REAL,
+    confidence_low_pct REAL,
+    confidence_high_pct REAL,
+    margin_pct REAL,
+    confidence_level TEXT NOT NULL,
+    confidence_score INTEGER NOT NULL,
+    verdict TEXT NOT NULL,
+    session_count INTEGER NOT NULL DEFAULT 0,
+    media_count INTEGER NOT NULL DEFAULT 0,
+    measured_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    input_json TEXT NOT NULL,
+    result_json TEXT NOT NULL
+  );
+  CREATE INDEX manual_estimates_user_time ON manual_estimates (user_id, measured_at DESC);
+  CREATE INDEX manual_estimates_user_vin ON manual_estimates (user_id, vin);
+  CREATE INDEX manual_estimates_user_key ON manual_estimates (user_id, vehicle_key);
+  `,
 ];
 
 /** Opens (and migrates) the database. dataDir ':memory:' gives a throwaway one (tests). */

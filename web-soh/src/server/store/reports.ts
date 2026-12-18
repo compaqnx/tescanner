@@ -215,7 +215,7 @@ export class ReportLog {
       .map(fromRow);
   }
 
-  /** The cars of one account: VIN (or make/model) with how many scans each has. */
+  /** The cars of one account: VIN (or make/model) with how many scans each has and baseline metadata for suggestions. */
   carsOf(userId: number): Array<{
     vin: string | null;
     make: string | null;
@@ -225,6 +225,10 @@ export class ReportLog {
     lastAt: number;
     soh: number | null;
     latestReportId: string;
+    profileId: string | null;
+    nominalCapacityKwh: number | null;
+    odometerKm: number | null;
+    chemistry: string | null;
   }> {
     // A car without a VIN is told apart by make, model and year.
     const same = `x.transport != 'simulator' AND x.user_id = r.user_id AND x.vin IS r.vin AND (r.vin IS NOT NULL OR (x.make IS r.make AND x.model IS r.model AND x.year IS r.year))`;
@@ -232,20 +236,43 @@ export class ReportLog {
       .prepare(
         `SELECT vin, make, model, year, COUNT(*) AS scans, MAX(COALESCE(scanned_at, ts)) AS last_at,
                 (SELECT soh FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS soh,
-                (SELECT id FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS latest_id
+                (SELECT id FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS latest_id,
+                (SELECT profile FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS profile,
+                (SELECT report_json FROM reports x WHERE ${same} ORDER BY COALESCE(x.scanned_at, x.ts) DESC LIMIT 1) AS latest_json
          FROM reports r WHERE user_id = ? AND transport != 'simulator' GROUP BY vin, make, model, year ORDER BY last_at DESC`,
       )
       .all(userId)
-      .map((row) => ({
-        vin: (row.vin as string | null) ?? null,
-        make: (row.make as string | null) ?? null,
-        model: (row.model as string | null) ?? null,
-        year: row.year === null ? null : Number(row.year),
-        scans: Number(row.scans),
-        lastAt: Number(row.last_at),
-        soh: row.soh === null ? null : Number(row.soh),
-        latestReportId: String(row.latest_id),
-      }));
+      .map((row) => {
+        let nominalCapacityKwh: number | null = null;
+        let odometerKm: number | null = null;
+        let chemistry: string | null = null;
+        if (typeof row.latest_json === 'string') {
+          try {
+            const parsed = JSON.parse(row.latest_json) as {
+              vehicle?: { nominalCapacityKwh?: number; odometerKm?: number; chemistry?: string };
+            };
+            if (typeof parsed.vehicle?.nominalCapacityKwh === 'number') nominalCapacityKwh = parsed.vehicle.nominalCapacityKwh;
+            if (typeof parsed.vehicle?.odometerKm === 'number') odometerKm = parsed.vehicle.odometerKm;
+            if (typeof parsed.vehicle?.chemistry === 'string') chemistry = parsed.vehicle.chemistry;
+          } catch {
+            // ignore malformed JSON
+          }
+        }
+        return {
+          vin: (row.vin as string | null) ?? null,
+          make: (row.make as string | null) ?? null,
+          model: (row.model as string | null) ?? null,
+          year: row.year === null ? null : Number(row.year),
+          scans: Number(row.scans),
+          lastAt: Number(row.last_at),
+          soh: row.soh === null ? null : Number(row.soh),
+          latestReportId: String(row.latest_id),
+          profileId: (row.profile as string | null) ?? null,
+          nominalCapacityKwh,
+          odometerKm,
+          chemistry,
+        };
+      });
   }
 
   /** Deletes a scan of this account (and nothing else). */

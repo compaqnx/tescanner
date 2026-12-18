@@ -350,8 +350,13 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
           issues: parsed.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`),
         });
       }
-      const result = estimateManualBatterySoh(parsed.data);
       const caller = ctx.caller(request);
+      const hasMedia = parsed.data.sessions.some((s) => (s.media?.length ?? 0) > 0);
+      const isMultiSession = parsed.data.sessions.length > 1;
+      if ((hasMedia || isMultiSession) && !caller.user) {
+        return reply.code(401).send({ error: 'account required' });
+      }
+      const result = estimateManualBatterySoh(parsed.data);
       ctx.log(request, {
         level: 'info',
         type: 'manual.estimated',

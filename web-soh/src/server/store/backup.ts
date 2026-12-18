@@ -52,6 +52,7 @@ export interface BackupTables {
   products: Row[];
   orders: Row[];
   scan_feedback: Row[];
+  manual_estimates: Row[];
 }
 
 export interface BackupBundle {
@@ -91,7 +92,7 @@ const TABLE_SPECS: ReadonlyArray<{ name: keyof BackupTables; cols: readonly stri
   },
   {
     name: 'users',
-    cols: ['id', 'email', 'email_verified', 'password_hash', 'name', 'locale', 'created_at', 'last_seen_at', 'token_epoch', 'blocked_at'],
+    cols: ['id', 'email', 'email_verified', 'password_hash', 'name', 'locale', 'created_at', 'last_seen_at', 'token_epoch', 'blocked_at', 'avatar_url'],
   },
   { name: 'user_identities', cols: ['id', 'user_id', 'provider', 'subject', 'email', 'created_at'] },
   { name: 'user_tokens', cols: ['id', 'user_id', 'kind', 'token_hash', 'created_at', 'expires_at', 'used_at'] },
@@ -192,11 +193,42 @@ const TABLE_SPECS: ReadonlyArray<{ name: keyof BackupTables; cols: readonly stri
       'updated_at',
     ],
   },
+  {
+    name: 'manual_estimates',
+    cols: [
+      'id',
+      'user_id',
+      'vin',
+      'vehicle_key',
+      'profile_id',
+      'vehicle_label',
+      'make',
+      'model',
+      'year',
+      'original_usable_kwh',
+      'odometer_km',
+      'estimated_soh_pct',
+      'confidence_low_pct',
+      'confidence_high_pct',
+      'margin_pct',
+      'confidence_level',
+      'confidence_score',
+      'verdict',
+      'session_count',
+      'media_count',
+      'measured_at',
+      'created_at',
+      'updated_at',
+      'input_json',
+      'result_json',
+    ],
+  },
 ];
 
 // Delete children before parents to keep foreign keys orderly.
 const DELETE_ORDER: ReadonlyArray<keyof BackupTables> = [
   'scan_feedback',
+  'manual_estimates',
   'passports',
   'orders',
   'products',
@@ -218,6 +250,7 @@ const INSERT_ORDER: ReadonlyArray<keyof BackupTables> = [
   'user_tokens',
   'reports',
   'passports',
+  'manual_estimates',
   'events',
   'visits',
   'products',
@@ -240,6 +273,7 @@ const BackupTablesSchema = z.object({
   products: RowArraySchema.default([]),
   orders: RowArraySchema.default([]),
   scan_feedback: RowArraySchema.default([]),
+  manual_estimates: RowArraySchema.default([]),
 });
 
 const BackupBundleSchema = z.object({
@@ -310,7 +344,7 @@ function makeSchemaAndDataDb(filePath: string, bundle: BackupBundle): void {
       CREATE TABLE users (
         id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, email_verified INTEGER NOT NULL DEFAULT 0,
         password_hash TEXT, name TEXT, locale TEXT, created_at INTEGER NOT NULL, last_seen_at INTEGER,
-        token_epoch INTEGER NOT NULL DEFAULT 1, blocked_at INTEGER
+        token_epoch INTEGER NOT NULL DEFAULT 1, blocked_at INTEGER, avatar_url TEXT
       );
       CREATE TABLE user_identities (
         id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -379,8 +413,21 @@ function makeSchemaAndDataDb(filePath: string, bundle: BackupBundle): void {
       CREATE INDEX scan_feedback_ts ON scan_feedback (ts DESC);
       CREATE INDEX scan_feedback_kind_status ON scan_feedback (kind, status, ts DESC);
       CREATE UNIQUE INDEX scan_feedback_like_scan ON scan_feedback (scan_id) WHERE kind = 'like' AND scan_id IS NOT NULL;
+      CREATE TABLE manual_estimates (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        vin TEXT, vehicle_key TEXT NOT NULL, profile_id TEXT, vehicle_label TEXT NOT NULL,
+        make TEXT, model TEXT, year INTEGER, original_usable_kwh REAL NOT NULL, odometer_km REAL,
+        estimated_soh_pct REAL, confidence_low_pct REAL, confidence_high_pct REAL, margin_pct REAL,
+        confidence_level TEXT NOT NULL, confidence_score INTEGER NOT NULL, verdict TEXT NOT NULL,
+        session_count INTEGER NOT NULL DEFAULT 0, media_count INTEGER NOT NULL DEFAULT 0,
+        measured_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        input_json TEXT NOT NULL, result_json TEXT NOT NULL
+      );
+      CREATE INDEX manual_estimates_user_time ON manual_estimates (user_id, measured_at DESC);
+      CREATE INDEX manual_estimates_user_vin ON manual_estimates (user_id, vin);
+      CREATE INDEX manual_estimates_user_key ON manual_estimates (user_id, vehicle_key);
     `);
-    target.exec(`PRAGMA user_version = ${Math.max(8, Number(bundle.schemaVersion) || 8)}`);
+    target.exec(`PRAGMA user_version = ${Math.max(10, Number(bundle.schemaVersion) || 10)}`);
     target.exec('BEGIN');
     for (const tableName of INSERT_ORDER) {
       const spec = TABLE_SPECS.find((s) => s.name === tableName)!;

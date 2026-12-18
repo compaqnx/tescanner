@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { applyTeslaSignals } from '../src/client/vehicles/tesla';
 import {
   MANUAL_MEDIA_MAX_FILE_BYTES,
   ManualEstimateInputSchema,
   estimateManualBatterySoh,
 } from '../src/shared/manualSoh';
+import { emptyReport, type ScanReport } from '../src/shared/report';
 import { buildApp } from '../src/server/app';
 import { loadConfig } from '../src/server/config';
 
 const SECRET = 'm'.repeat(40);
 const PASSWORD = 'manual-soh-admin-pass-1';
+const USER_PASSWORD = 'user-account-pass-123';
 const sameOrigin = { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
 const cookieOf = (res: { headers: Record<string, unknown> }) => String(res.headers['set-cookie']).split(';')[0]!;
 
@@ -17,6 +20,31 @@ const SAMPLE_PNG_DATA_URL =
 
 const SAMPLE_PDF_DATA_URL =
   `data:application/pdf;base64,${Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n').toString('base64')}`;
+
+async function signUpUser(app: Awaited<ReturnType<typeof buildApp>>, email: string) {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/account',
+    headers: sameOrigin,
+    payload: { email, password: USER_PASSWORD, name: 'Driver' },
+  });
+  expect(res.statusCode).toBe(200);
+  return { ...sameOrigin, cookie: cookieOf(res) };
+}
+
+function makeTeslaScan(vin: string, usableKwh = 63.4): ScanReport {
+  const report = emptyReport('en', 'tesla-sx', 'ble');
+  const values = new Map<string, number>([
+    ['SX_nominalFullPackEnergy', usableKwh],
+    ['SX_packCurrent', 0.4],
+  ]);
+  for (let i = 0; i < 84; i += 1) values.set(`Brick${i}`, 3.65);
+  for (let i = 1; i <= 28; i += 1) values.set(`SX_moduleTemp${i}`, 11);
+  applyTeslaSignals('tesla-sx', values, report);
+  report.vehicle.vin = vin;
+  report.vehicle.odometerKm = 62_000;
+  return report;
+}
 
 describe('manual battery SOH estimation engine', () => {
   it('computes net energy, losses, and accurate SOH for AC wallbox gross meter vs car net energy', () => {
@@ -218,8 +246,8 @@ describe('manual battery SOH estimation engine', () => {
   });
 });
 
-describe('manual estimate server API, admin toggle, media limits, and SEO route', () => {
-  it('exposes manualEstimateEnabled, enforces admin toggle, and computes authoritative estimates with media', async () => {
+describe('manual estimate auth gating, account storage, unified history, and admin toggle', () => {
+  it('allows single-session guest preview without media, blocks guest multi-session/media, and enforces admin toggle', async () => {
     const app = await buildApp(
       loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET, ADMIN_PASSWORD: PASSWORD, PUBLIC_URL: 'https://soh.example.com' }),
       { logger: false },
@@ -230,11 +258,72 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
     expect(initSession.statusCode).toBe(200);
     expect(initSession.json()).toMatchObject({ manualEstimateEnabled: true });
 
-    // 2. Valid estimate with up to 3 media files per session succeeds
-    const validRes = await app.inject({
+    // 2. Guest single-session without media succeeds (200)
+    const guestSingle = await app.inject({
       method: 'POST',
       url: '/api/manual-estimate',
       headers: sameOrigin,
+      payload: {
+        vehicle: { profileId: 'hyundai-kia', originalUsableKwh: 64, chemistry: 'nmc' },
+        sessions: [
+          {
+            id: 's1',
+            chargerType: 'ac_wallbox',
+            energySource: 'charger_meter',
+            startSocPct: 20,
+            endSocPct: 80,
+            energyKwh: 38.0,
+          },
+        ],
+      },
+    });
+    expect(guestSingle.statusCode).toBe(200);
+
+    // 3. Guest multi-session is rejected with 401
+    const guestMulti = await app.inject({
+      method: 'POST',
+      url: '/api/manual-estimate',
+      headers: sameOrigin,
+      payload: {
+        vehicle: { profileId: 'hyundai-kia', originalUsableKwh: 64, chemistry: 'nmc' },
+        sessions: [
+          { id: 's1', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 20, endSocPct: 80, energyKwh: 35 },
+          { id: 's2', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 25, endSocPct: 75, energyKwh: 29 },
+        ],
+      },
+    });
+    expect(guestMulti.statusCode).toBe(401);
+    expect(guestMulti.json()).toMatchObject({ error: 'account required' });
+
+    // 4. Guest single-session WITH media is rejected with 401
+    const guestMedia = await app.inject({
+      method: 'POST',
+      url: '/api/manual-estimate',
+      headers: sameOrigin,
+      payload: {
+        vehicle: { profileId: 'hyundai-kia', originalUsableKwh: 64, chemistry: 'nmc' },
+        sessions: [
+          {
+            id: 's1',
+            chargerType: 'ac_wallbox',
+            energySource: 'car_net',
+            startSocPct: 20,
+            endSocPct: 80,
+            energyKwh: 35,
+            media: [{ id: 'm1', name: 'dash.png', mimeType: 'image/png', sizeBytes: 95, dataUrl: SAMPLE_PNG_DATA_URL }],
+          },
+        ],
+      },
+    });
+    expect(guestMedia.statusCode).toBe(401);
+    expect(guestMedia.json()).toMatchObject({ error: 'account required' });
+
+    // 5. Signed-in user can run multi-session + up to 3 media files per session
+    const userHeaders = await signUpUser(app, 'multi-media@example.com');
+    const validAuthRes = await app.inject({
+      method: 'POST',
+      url: '/api/manual-estimate',
+      headers: userHeaders,
       payload: {
         vehicle: {
           profileId: 'hyundai-kia',
@@ -260,21 +349,30 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
               { id: 'm3', name: 'meter.png', mimeType: 'image/png', sizeBytes: 95, dataUrl: SAMPLE_PNG_DATA_URL },
             ],
           },
+          {
+            id: 's2',
+            label: 'Weekend AC',
+            chargerType: 'ac_wallbox',
+            energySource: 'car_net',
+            startSocPct: 20,
+            endSocPct: 80,
+            energyKwh: 35.1,
+          },
         ],
       },
     });
-    expect(validRes.statusCode).toBe(200);
-    const body = validRes.json() as { result: ReturnType<typeof estimateManualBatterySoh> };
+    expect(validAuthRes.statusCode).toBe(200);
+    const body = validAuthRes.json() as { result: ReturnType<typeof estimateManualBatterySoh> };
     expect(body.result.estimatedSohPct).toBeGreaterThan(80);
     expect(body.result.chargingSummary.attachedMediaCount).toBe(3);
 
-    // 3. SEO sitemap and llms.txt include /estimate when enabled
+    // 6. SEO sitemap and robots.txt include /estimate when enabled
     const sitemapOn = await app.inject({ method: 'GET', url: '/sitemap.xml' });
     expect(sitemapOn.body).toContain('https://soh.example.com/estimate');
     const robots = await app.inject({ method: 'GET', url: '/robots.txt' });
     expect(robots.body).toContain('Allow: /estimate');
 
-    // 4. Admin login & toggle OFF
+    // 7. Admin login & toggle OFF
     const login = await app.inject({
       method: 'POST',
       url: '/api/admin/session',
@@ -298,7 +396,7 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
     const blockedEstimate = await app.inject({
       method: 'POST',
       url: '/api/manual-estimate',
-      headers: sameOrigin,
+      headers: userHeaders,
       payload: {
         vehicle: { originalUsableKwh: 64 },
         sessions: [
@@ -314,6 +412,26 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
       },
     });
     expect(blockedEstimate.statusCode).toBe(403);
+
+    const blockedAccountSave = await app.inject({
+      method: 'POST',
+      url: '/api/account/manual-estimates',
+      headers: userHeaders,
+      payload: {
+        vehicle: { originalUsableKwh: 64 },
+        sessions: [
+          {
+            id: 's1',
+            chargerType: 'ac_wallbox',
+            energySource: 'car_net',
+            startSocPct: 20,
+            endSocPct: 80,
+            energyKwh: 35,
+          },
+        ],
+      },
+    });
+    expect(blockedAccountSave.statusCode).toBe(403);
 
     const sitemapOff = await app.inject({ method: 'GET', url: '/sitemap.xml' });
     expect(sitemapOff.body).not.toContain('https://soh.example.com/estimate');
@@ -331,14 +449,189 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
     await app.close();
   });
 
+  it('persists manual measurements in user account, merges OBD + Manual history, isolates users, and keeps Passports OBD-only', async () => {
+    const app = await buildApp(
+      loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET, ADMIN_PASSWORD: PASSWORD, PUBLIC_URL: 'https://soh.example.com' }),
+      { logger: false },
+    );
+
+    const userA = await signUpUser(app, 'owner-a@example.com');
+    const userB = await signUpUser(app, 'owner-b@example.com');
+    const vin = '5YJSA1E26HF123456';
+
+    // Save an OBD scan for userA
+    const obdReport = makeTeslaScan(vin, 63.4);
+    const saveObd = await app.inject({ method: 'POST', url: '/api/scans', headers: userA, payload: obdReport });
+    expect(saveObd.statusCode).toBe(200);
+
+    // Save a manual measurement linked to the same VIN
+    const saveLinkedManual = await app.inject({
+      method: 'POST',
+      url: '/api/account/manual-estimates',
+      headers: userA,
+      payload: {
+        vehicle: {
+          profileId: 'tesla-sx',
+          customName: 'Tesla Model S 75',
+          vin,
+          originalUsableKwh: 75,
+          chemistry: 'nca',
+          odometerKm: 63_200,
+        },
+        sessions: [
+          {
+            id: 'ms1',
+            chargerType: 'ac_wallbox',
+            energySource: 'charger_meter',
+            startSocPct: 15,
+            endSocPct: 85,
+            energyKwh: 48.2,
+            media: [{ id: 'f1', name: 'wallbox.png', mimeType: 'image/png', sizeBytes: 95, dataUrl: SAMPLE_PNG_DATA_URL }],
+          },
+          {
+            id: 'ms2',
+            chargerType: 'ac_wallbox',
+            energySource: 'car_net',
+            startSocPct: 20,
+            endSocPct: 80,
+            energyKwh: 38.5,
+          },
+        ],
+      },
+    });
+    expect(saveLinkedManual.statusCode).toBe(201);
+    const savedLinked = saveLinkedManual.json() as { estimate: { id: string; sessionCount: number; mediaCount: number } };
+    expect(savedLinked.estimate.sessionCount).toBe(2);
+    expect(savedLinked.estimate.mediaCount).toBe(1);
+
+    // Save a second manual-only vehicle (no OBD scan)
+    const saveManualOnly = await app.inject({
+      method: 'POST',
+      url: '/api/account/manual-estimates',
+      headers: userA,
+      payload: {
+        vehicle: {
+          profileId: 'vw-ev',
+          customName: 'Cupra Born 58',
+          originalUsableKwh: 58,
+          chemistry: 'nmc',
+          odometerKm: 24_000,
+        },
+        sessions: [
+          { id: 'c1', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 18, endSocPct: 82, energyKwh: 35.2 },
+        ],
+      },
+    });
+    expect(saveManualOnly.statusCode).toBe(201);
+    const manualOnlyId = (saveManualOnly.json() as { estimate: { id: string } }).estimate.id;
+
+    // Update the manual-only measurement with a 2nd session
+    const updateManualOnly = await app.inject({
+      method: 'PUT',
+      url: `/api/account/manual-estimates/${manualOnlyId}`,
+      headers: userA,
+      payload: {
+        vehicle: {
+          profileId: 'vw-ev',
+          customName: 'Cupra Born 58',
+          originalUsableKwh: 58,
+          chemistry: 'nmc',
+          odometerKm: 24_500,
+        },
+        sessions: [
+          { id: 'c1', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 18, endSocPct: 82, energyKwh: 35.2 },
+          { id: 'c2', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 22, endSocPct: 78, energyKwh: 30.8 },
+        ],
+      },
+    });
+    expect(updateManualOnly.statusCode).toBe(200);
+    expect((updateManualOnly.json() as { estimate: { sessionCount: number } }).estimate.sessionCount).toBe(2);
+
+    // Cross-user isolation: userB gets 404 on userA's saved manual estimate
+    expect((await app.inject({ method: 'GET', url: `/api/account/manual-estimates/${manualOnlyId}`, headers: userB })).statusCode).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: `/api/account/manual-estimates/${manualOnlyId}`,
+          headers: userB,
+          payload: {
+            vehicle: { originalUsableKwh: 58 },
+            sessions: [{ id: 'x', chargerType: 'ac_wallbox', energySource: 'car_net', startSocPct: 20, endSocPct: 80, energyKwh: 32 }],
+          },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: `/api/account/manual-estimates/${manualOnlyId}`, headers: { 'sec-fetch-site': 'same-origin', cookie: userB.cookie } })).statusCode).toBe(404);
+
+    // GET /api/account/cars enriches OBD car with metadata + linked manual summary, AND exposes manualVehicles
+    const carsRes = await app.inject({ method: 'GET', url: '/api/account/cars', headers: userA });
+    expect(carsRes.statusCode).toBe(200);
+    const carsBody = carsRes.json() as {
+      items: Array<{ vin: string; profileId: string; odometerKm: number; manualCount: number; latestReportId: string; latestManualSoh: number }>;
+      manualVehicles: Array<{ vehicleLabel: string; manualCount: number; latestManualId: string }>;
+    };
+    expect(carsBody.items).toHaveLength(1);
+    expect(carsBody.items[0]).toMatchObject({
+      vin,
+      profileId: 'tesla-sx',
+      odometerKm: 62_000,
+      manualCount: 1,
+    });
+    expect(carsBody.items[0]!.latestManualSoh).toBeGreaterThan(70);
+    expect(carsBody.manualVehicles).toHaveLength(1);
+    expect(carsBody.manualVehicles[0]).toMatchObject({
+      vehicleLabel: 'Cupra Born 58',
+      manualCount: 1,
+      latestManualId: manualOnlyId,
+    });
+
+    // Combined car history returns both OBD and manual points
+    const combinedHistory = await app.inject({
+      method: 'GET',
+      url: `/api/account/cars/${carsBody.items[0]!.latestReportId}/history`,
+      headers: userA,
+    });
+    expect(combinedHistory.statusCode).toBe(200);
+    const combinedPts = (combinedHistory.json() as { points: Array<{ sourceKind: string }> }).points;
+    expect(combinedPts).toHaveLength(2);
+    expect(combinedPts.map((p) => p.sourceKind).sort()).toEqual(['manual', 'obd']);
+
+    // Manual-only car history via manual:<id> works cleanly
+    const manualOnlyHist = await app.inject({
+      method: 'GET',
+      url: `/api/account/cars/manual:${manualOnlyId}/history`,
+      headers: userA,
+    });
+    expect(manualOnlyHist.statusCode).toBe(200);
+    expect((manualOnlyHist.json() as { points: Array<{ sourceKind: string }> }).points[0]!.sourceKind).toBe('manual');
+
+    // Public Buyer Passport remains 100% OBD-only (reportCount = 1, not 2)
+    const passportRes = await app.inject({
+      method: 'POST',
+      url: '/api/account/passports',
+      headers: userA,
+      payload: { reportId: carsBody.items[0]!.latestReportId, showVin: true, showCells: true },
+    });
+    expect(passportRes.statusCode).toBe(200);
+    expect(passportRes.json()).toMatchObject({ reportCount: 1 });
+
+    // Owner deletes manual estimate cleanly
+    expect((await app.inject({ method: 'DELETE', url: `/api/account/manual-estimates/${manualOnlyId}`, headers: { 'sec-fetch-site': 'same-origin', cookie: userA.cookie } })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/account/manual-estimates/${manualOnlyId}`, headers: userA })).statusCode).toBe(404);
+
+    await app.close();
+  });
+
   it('rejects >3 media files per session, oversized decoded payloads, and unsafe MIME types', async () => {
-    const app = await buildApp(loadConfig({ NODE_ENV: 'test' }), { logger: false });
+    const app = await buildApp(loadConfig({ NODE_ENV: 'test', SESSION_SECRET: SECRET }), { logger: false });
+    const userHeaders = await signUpUser(app, 'media-limits@example.com');
 
     // >3 media files on one session
     const tooManyMedia = await app.inject({
       method: 'POST',
       url: '/api/manual-estimate',
-      headers: sameOrigin,
+      headers: userHeaders,
       payload: {
         vehicle: { originalUsableKwh: 64 },
         sessions: [
@@ -366,7 +659,7 @@ describe('manual estimate server API, admin toggle, media limits, and SEO route'
     const badMime = await app.inject({
       method: 'POST',
       url: '/api/manual-estimate',
-      headers: sameOrigin,
+      headers: userHeaders,
       payload: {
         vehicle: { originalUsableKwh: 64 },
         sessions: [

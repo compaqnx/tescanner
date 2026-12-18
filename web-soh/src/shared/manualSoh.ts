@@ -57,6 +57,8 @@ export interface ManualChargingSession {
 export interface ManualVehicleInput {
   profileId?: string;
   customName?: string;
+  vin?: string | null;
+  year?: number | null;
   originalUsableKwh: number;
   chemistry?: BatteryChemistry;
   vehicleAgeYears?: number | null;
@@ -157,6 +159,14 @@ export const ManualEstimateInputSchema = z
     vehicle: z.strictObject({
       profileId: z.string().trim().max(40).optional(),
       customName: z.string().trim().max(100).optional(),
+      vin: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-HJ-NPR-Z0-9]{17}$/)
+        .nullish()
+        .or(z.literal('')),
+      year: z.number().int().min(1990).max(2100).nullish(),
       originalUsableKwh: z.number().min(5).max(250),
       chemistry: z.enum(CHEMISTRIES).optional(),
       vehicleAgeYears: z.number().min(0).max(35).nullish(),
@@ -297,6 +307,31 @@ function clamp(value: number, min: number, max: number): number {
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+export function normalizeManualChemistry(raw: string | null | undefined, profileId?: string | null): BatteryChemistry {
+  const s = (raw ?? '').toLowerCase();
+  if (s.includes('lfp') || s.includes('lithium iron') || s.includes('lifepo')) return 'lfp';
+  if (s.includes('nca')) return 'nca';
+  if (s.includes('nmc') || s.includes('ncm') || s.includes('li-ion')) return 'nmc';
+  return inferChemistry(profileId ?? undefined);
+}
+
+export function buildManualVehicleKey(v: {
+  vin?: string | null;
+  profileId?: string | null;
+  customName?: string | null;
+}): string {
+  const vin = v.vin?.trim().toUpperCase();
+  if (vin && /^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return `vin:${vin}`;
+  const prof = (v.profileId || 'custom').trim().toLowerCase();
+  const label = (v.customName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return `manual:${prof}:${label || 'ev'}`;
 }
 
 function inferChemistry(profileId: string | undefined, requested?: BatteryChemistry): BatteryChemistry {

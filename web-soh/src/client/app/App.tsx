@@ -559,6 +559,9 @@ export function App() {
         <main className="flex-1 w-full mx-auto max-w-6xl px-4 sm:px-6 py-8 lg:border-x lg:border-[var(--border)]">
           <ManualEstimatePage
             enabled={manualEstimateEnabled}
+            session={session}
+            onUser={onUser}
+            onOpenAccount={(tab) => go(tab ? `/account?tab=${encodeURIComponent(tab)}` : '/account')}
             onStartObd={() => {
               setStep('connect');
               go('/');

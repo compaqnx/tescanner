@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../api';
 import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
 import { formatMoney, type Order, type OrderItem, type OrderStatus } from '../../shared/shop';
+import { buildManualVehicleKey } from '../../shared/manualSoh';
 import {
   cancelMyOrder,
   changePassword,
   closeAccount,
   createPassport,
+  deleteMyManualEstimate,
   deleteMyReport,
   deletePassport,
   myCars,
+  myManualEstimates,
   myPassports,
   myReportPdfUrl,
   myReports,
@@ -23,6 +26,8 @@ import {
   verifyEmail,
   type AccountUser,
   type CarRow,
+  type ManualEstimateSummary,
+  type ManualVehicleGroup,
   type Passport,
   type ReportRow,
   type SessionInfo,
@@ -98,7 +103,9 @@ export function AccountPage({
     return wanted === 'passports' || wanted === 'settings' ? wanted : 'cars';
   });
   const [cars, setCars] = useState<CarRow[]>([]);
+  const [manualVehicles, setManualVehicles] = useState<ManualVehicleGroup[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
+  const [manualEstimates, setManualEstimates] = useState<ManualEstimateSummary[]>([]);
   const [passports, setPassports] = useState<Passport[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [notice, setNotice] = useState<MessageKey | null>(null);
@@ -109,14 +116,17 @@ export function AccountPage({
 
   const reload = useCallback(async () => {
     const shopActive = session.shopEnabled !== false;
-    const [carList, reportList, passportList, orderList] = await Promise.all([
+    const [carList, reportList, manualList, passportList, orderList] = await Promise.all([
       myCars(),
       myReports(),
+      myManualEstimates(),
       myPassports(),
       shopActive ? myShopOrders().catch(() => ({ items: [] as Order[] })) : Promise.resolve({ items: [] as Order[] }),
     ]);
     setCars(carList.items);
+    setManualVehicles(carList.manualVehicles ?? []);
     setReports(reportList.items);
+    setManualEstimates(manualList.items);
     setPassports(passportList.items);
     setOrders(orderList.items);
   }, [session.shopEnabled]);
@@ -334,8 +344,12 @@ export function AccountPage({
       {tab === 'cars' && (
         <CarsTab
           cars={cars}
+          manualVehicles={manualVehicles}
           reports={reports}
+          manualEstimates={manualEstimates}
           passports={passports}
+          manualEstimateEnabled={session.manualEstimateEnabled !== false}
+          onNavigate={onNavigate}
           onManage={() => setTab('passports')}
           onShare={async (input) => {
             setError(null);
@@ -365,6 +379,10 @@ export function AccountPage({
           }}
           onDelete={async (id) => {
             await deleteMyReport(id);
+            await reload();
+          }}
+          onDeleteManual={async (id) => {
+            await deleteMyManualEstimate(id);
             await reload();
           }}
         />
@@ -442,115 +460,255 @@ const liveLinkFor = (car: CarRow, passports: Passport[]): Passport | undefined =
 
 function CarsTab({
   cars,
+  manualVehicles,
   reports,
+  manualEstimates,
   passports,
+  manualEstimateEnabled,
+  onNavigate,
   onManage,
   onShare,
   onQuickPassport,
   onDelete,
+  onDeleteManual,
 }: {
   cars: CarRow[];
+  manualVehicles: ManualVehicleGroup[];
   reports: ReportRow[];
+  manualEstimates: ManualEstimateSummary[];
   passports: Passport[];
+  manualEstimateEnabled: boolean;
+  onNavigate(path: string): void;
   onManage(): void;
   onShare(input: { reportId: string; label?: string | null; showVin: boolean; showCells: boolean; expiresInDays: number | null }): Promise<boolean>;
   onQuickPassport(reportId: string, label: string): Promise<Passport>;
   onDelete(id: string): Promise<void>;
+  onDeleteManual(id: string): Promise<void>;
 }) {
   const { t, locale } = usePreferences();
   const [sharing, setSharing] = useState<CarRow | null>(null);
-  const [history, setHistory] = useState<CarRow | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{ reportId: string; name: string } | null>(null);
   const historyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!history) return;
+    if (!historyTarget) return;
     const raf = requestAnimationFrame(() => {
       historyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     return () => cancelAnimationFrame(raf);
-  }, [history?.latestReportId]);
+  }, [historyTarget?.reportId]);
 
-  if (reports.length === 0) {
+  if (reports.length === 0 && manualEstimates.length === 0) {
     return (
-      <Card title={t('account.history')} icon="list">
-        <p className="text-sm text-[var(--text-2)]">{t('account.noScans')}</p>
+      <Card title={t('account.cars')} icon="car">
+        <p className="text-sm text-[var(--text-2)] mb-4">{t('account.noHistoryYet')}</p>
+        <div className="flex flex-wrap gap-2.5">
+          <button type="button" className="btn-base btn-primary" onClick={() => onNavigate('/')}>
+            <Icon name="bolt" size={15} />
+            <span>{t('account.scanNow')}</span>
+          </button>
+          {manualEstimateEnabled && (
+            <button type="button" className="btn-base btn-secondary" onClick={() => onNavigate('/estimate')}>
+              <Icon name="calculator" size={15} />
+              <span>{t('account.manualNew')}</span>
+            </button>
+          )}
+        </div>
       </Card>
     );
   }
+
+  const unifiedCars = [
+    ...cars.map((car) => {
+      const name = carName(car, t('results.vehicle'));
+      const rawName = [car.make, car.model, car.year].filter(Boolean).join(' ');
+      const fallbackKey = buildManualVehicleKey({ profileId: car.profileId, customName: rawName });
+      const manualCount = car.manualCount ?? 0;
+      const estimatePath = car.latestManualId
+        ? `/estimate?id=${encodeURIComponent(car.latestManualId)}`
+        : car.vin
+          ? `/estimate?vin=${encodeURIComponent(car.vin)}`
+          : `/estimate?carKey=${encodeURIComponent(fallbackKey)}`;
+
+      const obdPoints = car.vin
+        ? reports.filter((r) => r.vin === car.vin && r.soh !== null).map((r) => ({ at: r.scannedAt, soh: r.soh as number }))
+        : [];
+      const manPoints = manualEstimates
+        .filter((m) => (car.vin ? m.vin === car.vin : m.vehicleKey === fallbackKey))
+        .filter((m) => m.estimatedSohPct !== null)
+        .map((m) => ({ at: m.measuredAt, soh: m.estimatedSohPct as number }));
+      const series = [...obdPoints, ...manPoints].sort((a, b) => a.at - b.at).map((p) => p.soh);
+
+      return {
+        key: `obd-${car.vin ?? ''}-${car.latestReportId}`,
+        name,
+        vin: car.vin,
+        hasObd: true,
+        hasManual: manualCount > 0,
+        obdSoh: car.soh,
+        manualSoh: car.latestManualSoh ?? null,
+        manualMargin: car.latestManualMargin ?? null,
+        scans: car.scans,
+        manualCount,
+        lastAt: Math.max(car.lastAt, car.lastManualAt ?? 0),
+        historyReportId: car.latestReportId,
+        totalPoints: car.scans + manualCount,
+        carRow: car,
+        series,
+        estimatePath,
+      };
+    }),
+    ...manualVehicles.map((m) => {
+      const series = manualEstimates
+        .filter((e) => (m.vin ? e.vin === m.vin : e.vehicleKey === m.vehicleKey))
+        .filter((e) => e.estimatedSohPct !== null)
+        .sort((a, b) => a.measuredAt - b.measuredAt)
+        .map((e) => e.estimatedSohPct as number);
+
+      return {
+        key: `manual-${m.vehicleKey}`,
+        name: m.vehicleLabel,
+        vin: m.vin,
+        hasObd: false,
+        hasManual: true,
+        obdSoh: null,
+        manualSoh: m.latestManualSoh,
+        manualMargin: m.latestManualMargin,
+        scans: 0,
+        manualCount: m.manualCount,
+        lastAt: m.lastManualAt,
+        historyReportId: `manual:${m.latestManualId}`,
+        totalPoints: m.manualCount,
+        carRow: null as CarRow | null,
+        series,
+        estimatePath: `/estimate?id=${encodeURIComponent(m.latestManualId)}`,
+      };
+    }),
+  ].sort((a, b) => b.lastAt - a.lastAt);
 
   return (
     <div className="space-y-6 min-w-0">
       <Card title={t('account.cars')} icon="car">
         <div className="divide-y divide-[var(--border)]">
-          {cars.map((car) => {
-            const carSeries = car.vin
-              ? reports
-                  .filter((r) => r.vin === car.vin && r.soh !== null)
-                  .slice()
-                  .reverse()
-                  .map((r) => r.soh as number)
-              : [];
+          {unifiedCars.map((v) => {
+            const sourceKey: MessageKey =
+              v.hasObd && v.hasManual ? 'account.source.hybrid' : v.hasObd ? 'account.source.obd' : 'account.source.manual';
+            const sourceTone = v.hasObd && v.hasManual ? 'good' : v.hasObd ? 'info' : 'watch';
+            const primarySoh = v.obdSoh ?? v.manualSoh;
+
             return (
-              <div key={`${car.vin ?? ''}-${car.lastAt}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4 first:pt-0 last:pb-0">
+              <div key={v.key} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <div className="font-semibold text-[var(--text)] min-w-0 break-words">{carName(car, t('results.vehicle'))}</div>
-                    {car.soh !== null && (
+                    <div className="font-semibold text-[var(--text)] min-w-0 break-words">{v.name}</div>
+                    {primarySoh !== null && (
                       <span className="sm:hidden text-base font-bold mono text-[var(--accent)] shrink-0 tabular-nums">
-                        {formatNumber(locale, car.soh, 1)}%
+                        {formatNumber(locale, primarySoh, 1)}%
+                        {v.obdSoh === null && v.manualMargin !== null && (
+                          <span className="text-xs font-normal text-[var(--text-3)]"> ±{formatNumber(locale, v.manualMargin, 1)}%</span>
+                        )}
                       </span>
                     )}
                   </div>
+
                   <div className="text-xs text-[var(--text-2)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    {car.vin && <span className="mono break-all">{car.vin}</span>}
-                    {car.vin && <span aria-hidden="true">·</span>}
-                    <span>{t('account.scans', { n: car.scans })}</span>
+                    <StatusText tone={sourceTone}>{t(sourceKey)}</StatusText>
+                    {v.vin && <span aria-hidden="true">·</span>}
+                    {v.vin && <span className="mono break-all">{v.vin}</span>}
+                    {v.scans > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{t('account.scans', { n: v.scans })}</span>
+                      </>
+                    )}
+                    {v.manualCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {t('account.source.manual')}: {v.manualCount}
+                        </span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
-                    <span>{t('account.lastScan', { date: formatDateTime(locale, new Date(car.lastAt).toISOString()) })}</span>
+                    <span>{t('account.lastScan', { date: formatDateTime(locale, new Date(v.lastAt).toISOString()) })}</span>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto sm:justify-end">
-                  {carSeries.length >= 2 && (
+                  {v.series.length >= 2 && (
                     <div className="hidden sm:flex items-center gap-2" title={t('account.sohTrend')}>
-                      <SohSparkline values={carSeries} />
+                      <SohSparkline values={v.series} />
                     </div>
                   )}
-                  {car.soh !== null && (
-                    <span className="hidden sm:inline text-lg font-bold mono text-[var(--accent)] tabular-nums">
-                      {formatNumber(locale, car.soh, 1)}%
-                    </span>
+
+                  {v.obdSoh !== null && (
+                    <div className="hidden sm:flex flex-col items-end leading-tight">
+                      {v.manualSoh !== null && <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-3)]">OBD</span>}
+                      <span className="text-lg font-bold mono text-[var(--accent)] tabular-nums">{formatNumber(locale, v.obdSoh, 1)}%</span>
+                    </div>
                   )}
-                  {car.scans >= 2 && (
+
+                  {v.manualSoh !== null && (
+                    <div className="hidden sm:flex flex-col items-end leading-tight">
+                      {v.obdSoh !== null && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-3)]">Manual</span>
+                      )}
+                      <span
+                        className={`${v.obdSoh !== null ? 'text-sm font-semibold text-[var(--text)]' : 'text-lg font-bold text-[var(--accent)]'} mono tabular-nums`}
+                      >
+                        {formatNumber(locale, v.manualSoh, 1)}%
+                        {v.manualMargin !== null && (
+                          <span className="text-xs font-normal text-[var(--text-3)]"> ±{formatNumber(locale, v.manualMargin, 1)}%</span>
+                        )}
+                      </span>
+                    </div>
+                  )}
+
+                  {v.totalPoints >= 2 && (
                     <button
                       type="button"
                       className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs max-w-full !whitespace-normal text-center"
-                      aria-pressed={history?.latestReportId === car.latestReportId}
-                      onClick={() => setHistory(history?.latestReportId === car.latestReportId ? null : car)}
+                      aria-pressed={historyTarget?.reportId === v.historyReportId}
+                      onClick={() =>
+                        setHistoryTarget(historyTarget?.reportId === v.historyReportId ? null : { reportId: v.historyReportId, name: v.name })
+                      }
                     >
                       <Icon name="chart" size={14} />
                       <span>{t('history.button')}</span>
                     </button>
                   )}
-                  {liveLinkFor(car, passports) ? (
-                    <button
-                      type="button"
-                      className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)] max-w-full !whitespace-normal text-center"
-                      onClick={onManage}
-                    >
-                      <Icon name="check" size={14} />
-                      <span>{t('passport.manage')}</span>
-                    </button>
-                  ) : (
+
+                  {manualEstimateEnabled && (
                     <button
                       type="button"
                       className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs max-w-full !whitespace-normal text-center"
-                      onClick={() => setSharing(car)}
+                      onClick={() => onNavigate(v.estimatePath)}
                     >
-                      <Icon name="external" size={14} />
-                      <span>{t('passport.create')}</span>
+                      <Icon name="calculator" size={14} />
+                      <span>{t('account.manualAddSession')}</span>
                     </button>
                   )}
+
+                  {v.carRow &&
+                    (liveLinkFor(v.carRow, passports) ? (
+                      <button
+                        type="button"
+                        className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs text-[var(--good)] max-w-full !whitespace-normal text-center"
+                        onClick={onManage}
+                      >
+                        <Icon name="check" size={14} />
+                        <span>{t('passport.manage')}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-base btn-secondary !min-h-[36px] !px-3 text-xs max-w-full !whitespace-normal text-center"
+                        onClick={() => setSharing(v.carRow)}
+                      >
+                        <Icon name="external" size={14} />
+                        <span>{t('passport.create')}</span>
+                      </button>
+                    ))}
                 </div>
               </div>
             );
@@ -558,13 +716,13 @@ function CarsTab({
         </div>
       </Card>
 
-      {history && (
+      {historyTarget && (
         <div ref={historyRef} className="scroll-mt-20">
           <CarHistory
-            key={history.latestReportId}
-            reportId={history.latestReportId}
-            carName={carName(history, t('results.vehicle'))}
-            onClose={() => setHistory(null)}
+            key={historyTarget.reportId}
+            reportId={historyTarget.reportId}
+            carName={historyTarget.name}
+            onClose={() => setHistoryTarget(null)}
           />
         </div>
       )}
@@ -579,71 +737,157 @@ function CarsTab({
         />
       )}
 
-      <Card title={t('account.history')} icon="list">
-        <div className="divide-y divide-[var(--border)]">
-          {reports.map((report) => (
-            <div key={report.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 py-3.5 first:pt-0 last:pb-0">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div className="font-semibold text-sm text-[var(--text)] min-w-0 break-words">{carName(report, t('results.vehicle'))}</div>
+      {(manualEstimates.length > 0 || manualEstimateEnabled) && (
+        <Card
+          title={t('account.manualMeasurements')}
+          icon="calculator"
+          actions={
+            manualEstimateEnabled ? (
+              <button type="button" className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs" onClick={() => onNavigate('/estimate')}>
+                <Icon name="plus" size={14} />
+                <span>{t('account.manualNew')}</span>
+              </button>
+            ) : undefined
+          }
+        >
+          {manualEstimates.length === 0 ? (
+            <p className="text-sm text-[var(--text-2)]">{t('account.manualMeasurementsNone')}</p>
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {manualEstimates.map((m) => {
+                const confTone = m.confidenceLevel === 'high' ? 'good' : m.confidenceLevel === 'moderate' ? 'info' : 'watch';
+                return (
+                  <div key={m.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 py-3.5 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-sm text-[var(--text)] min-w-0 break-words">{m.vehicleLabel}</div>
+                        <span className="sm:hidden text-sm font-bold mono text-[var(--text)] shrink-0 tabular-nums">
+                          {m.estimatedSohPct !== null ? `${formatNumber(locale, m.estimatedSohPct, 1)}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--text-3)] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>{formatDateTime(locale, new Date(m.measuredAt).toISOString())}</span>
+                        {m.vin && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="mono break-all">{m.vin}</span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span>{t('account.manualSessionsCount', { n: m.sessionCount })}</span>
+                        {m.mediaCount > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{t('account.manualMediaCount', { n: m.mediaCount })}</span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <StatusText tone={confTone}>{t(`manual.result.conf.${m.confidenceLevel}` as MessageKey)}</StatusText>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
+                      <span className="hidden sm:inline text-sm font-bold mono text-[var(--text)] tabular-nums">
+                        {m.estimatedSohPct !== null ? `${formatNumber(locale, m.estimatedSohPct, 1)}%` : '—'}
+                        {m.marginPct !== null && (
+                          <span className="text-xs font-normal text-[var(--text-3)]"> ±{formatNumber(locale, m.marginPct, 1)}%</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs max-w-full !whitespace-normal"
+                        onClick={() => onNavigate(`/estimate?id=${encodeURIComponent(m.id)}`)}
+                      >
+                        <Icon name="calculator" size={14} />
+                        <span>{t('account.manualAddSession')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
+                        title={t('account.deleteScan')}
+                        aria-label={t('account.deleteScan')}
+                        onClick={() => {
+                          if (window.confirm(t('account.manualDeleteConfirm'))) void onDeleteManual(m.id);
+                        }}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {reports.length > 0 && (
+        <Card title={t('account.history')} icon="list">
+          <div className="divide-y divide-[var(--border)]">
+            {reports.map((report) => (
+              <div key={report.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 py-3.5 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="font-semibold text-sm text-[var(--text)] min-w-0 break-words">{carName(report, t('results.vehicle'))}</div>
+                    {report.soh !== null && (
+                      <span className="sm:hidden text-sm font-bold mono text-[var(--text)] shrink-0 tabular-nums">
+                        {formatNumber(locale, report.soh, 1)}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-[var(--text-3)] mt-0.5 break-words">
+                    {formatDateTime(locale, new Date(report.scannedAt).toISOString())}
+                    {report.vin ? ' · ' : ''}
+                    {report.vin && <span className="mono break-all">{report.vin}</span>}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
                   {report.soh !== null && (
-                    <span className="sm:hidden text-sm font-bold mono text-[var(--text)] shrink-0 tabular-nums">
+                    <span className="hidden sm:inline text-sm font-bold mono text-[var(--text)] tabular-nums">
                       {formatNumber(locale, report.soh, 1)}%
                     </span>
                   )}
-                </div>
-                <div className="text-xs text-[var(--text-3)] mt-0.5 break-words">
-                  {formatDateTime(locale, new Date(report.scannedAt).toISOString())}
-                  {report.vin ? ' · ' : ''}
-                  {report.vin && <span className="mono break-all">{report.vin}</span>}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
-                {report.soh !== null && (
-                  <span className="hidden sm:inline text-sm font-bold mono text-[var(--text)] tabular-nums">
-                    {formatNumber(locale, report.soh, 1)}%
-                  </span>
-                )}
-                {report.stored && (
-                  <a
-                    className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs max-w-full !whitespace-normal"
-                    href={myReportPdfUrl(report.id)}
-                    download
+                  {report.stored && (
+                    <a
+                      className="btn-base btn-secondary !min-h-[34px] !px-3 text-xs max-w-full !whitespace-normal"
+                      href={myReportPdfUrl(report.id)}
+                      download
+                    >
+                      <Icon name="download" size={14} />
+                      <span>{t('account.downloadPdf')}</span>
+                    </a>
+                  )}
+                  {report.stored && (
+                    <StickerButton
+                      reportId={report.id}
+                      passportUrl={
+                        passports.find(
+                          (p) =>
+                            p.live &&
+                            ((report.vin && p.vin === report.vin) || p.reportId === report.id),
+                        )?.url ?? null
+                      }
+                      onActivatePassport={() => onQuickPassport(report.id, carName(report, t('results.vehicle')))}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
+                    title={t('account.deleteScan')}
+                    aria-label={t('account.deleteScan')}
+                    onClick={() => {
+                      if (window.confirm(t('account.deleteScanConfirm'))) void onDelete(report.id);
+                    }}
                   >
-                    <Icon name="download" size={14} />
-                    <span>{t('account.downloadPdf')}</span>
-                  </a>
-                )}
-                {report.stored && (
-                  <StickerButton
-                    reportId={report.id}
-                    passportUrl={
-                      passports.find(
-                        (p) =>
-                          p.live &&
-                          ((report.vin && p.vin === report.vin) || p.reportId === report.id),
-                      )?.url ?? null
-                    }
-                    onActivatePassport={() => onQuickPassport(report.id, carName(report, t('results.vehicle')))}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="btn-base btn-secondary !min-h-[34px] !w-[34px] !p-0 text-[var(--text-2)] hover:text-[var(--bad)]"
-                  title={t('account.deleteScan')}
-                  aria-label={t('account.deleteScan')}
-                  onClick={() => {
-                    if (window.confirm(t('account.deleteScanConfirm'))) void onDelete(report.id);
-                  }}
-                >
-                  <Icon name="trash" size={15} />
-                </button>
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      </Card>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

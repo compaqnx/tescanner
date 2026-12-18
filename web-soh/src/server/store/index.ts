@@ -5,6 +5,7 @@ import { CodeStore } from './codes.js';
 import { openDatabase, type Db } from './db.js';
 import { EventLog } from './events.js';
 import { FeedbackStore } from './feedback.js';
+import { ManualEstimateStore } from './manualEstimates.js';
 import { ReportLog } from './reports.js';
 import { PassportStore } from './passports.js';
 import { SettingsStore, type Settings } from './settings.js';
@@ -19,6 +20,7 @@ export class Store {
   readonly codes: CodeStore;
   readonly events: EventLog;
   readonly feedback: FeedbackStore;
+  readonly manualEstimates: ManualEstimateStore;
   readonly reports: ReportLog;
   readonly settings: SettingsStore;
   readonly shop: ShopStore;
@@ -39,6 +41,7 @@ export class Store {
     this.codes = new CodeStore(db);
     this.events = new EventLog(db);
     this.feedback = new FeedbackStore(db);
+    this.manualEstimates = new ManualEstimateStore(db);
     this.reports = new ReportLog(db);
     this.shop = new ShopStore(db);
     this.users = new UserStore(db);

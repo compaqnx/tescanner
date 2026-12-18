@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Verdict } from '../../shared/health';
-import { formatNumber, type MessageKey } from '../../shared/i18n';
+import { formatDateTime, formatNumber, type MessageKey } from '../../shared/i18n';
 import {
+  buildManualVehicleKey,
   CHARGER_TYPES,
   CHEMISTRIES,
   ENERGY_SOURCES,
   estimateManualBatterySoh,
   MANUAL_ESTIMATE_MAX_SESSIONS,
+  normalizeManualChemistry,
   type BatteryChemistry,
   type ChargerType,
   type EnergySource,
@@ -16,11 +18,22 @@ import {
   type SessionMediaItem,
 } from '../../shared/manualSoh';
 import { getProfileInfo, PROFILES } from '../../shared/profiles';
-import { submitManualEstimate } from '../api';
+import { SignIn, type SignInMode } from '../account/SignIn';
+import {
+  getMyManualEstimate,
+  myCars,
+  saveMyManualEstimate,
+  submitManualEstimate,
+  updateMyManualEstimate,
+  type AccountUser,
+  type SessionInfo,
+} from '../api';
 import { usePreferences } from '../app/preferences';
 import { Gauge } from '../components/Gauge';
 import { SessionMediaUpload } from '../components/SessionMediaUpload';
 import { Banner, Card, Icon, StatusText } from '../components/ui';
+
+const DRAFT_STORAGE_KEY = 'soh:manualDraft';
 
 const VERDICT_COLOR: Record<Verdict, string> = {
   excellent: 'var(--good)',
@@ -30,6 +43,19 @@ const VERDICT_COLOR: Record<Verdict, string> = {
   check: 'var(--bad)',
   unknown: 'var(--text-3)',
 };
+
+interface SavedVehicleSuggestion {
+  key: string;
+  vin: string | null;
+  profileId: string | null;
+  name: string;
+  year: number | null;
+  originalUsableKwh: number | null;
+  chemistry: BatteryChemistry;
+  odometerKm: number | null;
+  obdSoh: number | null;
+  manualSoh: number | null;
+}
 
 const NEW_SESSION = (idx: number): ManualChargingSession => ({
   id: `sess-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
@@ -51,6 +77,8 @@ const SAMPLE_INPUT: ManualEstimateInput = {
   vehicle: {
     profileId: 'hyundai-kia',
     customName: 'Hyundai Kona Electric 64 kWh',
+    vin: null,
+    year: 2022,
     originalUsableKwh: 64,
     chemistry: 'nmc',
     vehicleAgeYears: 4.5,
@@ -119,23 +147,52 @@ function numOrNull(raw: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function defaultCapacityForProfile(id: string): number {
+  const info = getProfileInfo(id);
+  if (info && info.capacitiesKwh.length > 0) {
+    const midIndex = Math.min(info.capacitiesKwh.length - 1, Math.floor(info.capacitiesKwh.length / 2));
+    return info.capacitiesKwh[midIndex]!;
+  }
+  return 60;
+}
+
 export function ManualEstimatePage({
   enabled,
+  session,
+  onUser,
+  onOpenAccount,
   onStartObd,
   onStartDemo,
   shopEnabled,
   onOpenShop,
 }: {
   enabled: boolean;
+  session: SessionInfo;
+  onUser(user: AccountUser | null): void;
+  onOpenAccount(tab?: string): void;
   onStartObd(): void;
   onStartDemo(): void;
   shopEnabled?: boolean;
   onOpenShop?(): void;
 }) {
   const { t, locale } = usePreferences();
+  const user = session.user;
+  const canMultiSession = Boolean(user);
+  const canUploadMedia = Boolean(user);
+
+  const initialQuery = useMemo(() => new URLSearchParams(window.location.search), []);
+  const requestedEditId = initialQuery.get('id');
+  const requestedVin = initialQuery.get('vin');
+  const requestedCarKey = initialQuery.get('carKey');
+
+  const [editingId, setEditingId] = useState<string | null>(requestedEditId);
+  const [editingDateMs, setEditingDateMs] = useState<number | null>(null);
+  const [loadingSaved, setLoadingSaved] = useState<boolean>(Boolean(requestedEditId && user));
 
   const [profileId, setProfileId] = useState<string>('hyundai-kia');
   const [customName, setCustomName] = useState<string>('');
+  const [linkedVin, setLinkedVin] = useState<string | null>(null);
+  const [vehicleYear, setVehicleYear] = useState<number | null>(null);
   const [originalUsableKwh, setOriginalUsableKwh] = useState<number>(64);
   const [chemistry, setChemistry] = useState<BatteryChemistry>('nmc');
   const [vehicleAgeYears, setVehicleAgeYears] = useState<number | null>(null);
@@ -152,30 +209,197 @@ export function ManualEstimatePage({
 
   const [corOpen, setCorOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<'saved' | 'updated' | null>(null);
   const [serverResult, setServerResult] = useState<ManualEstimateResult | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
+  const [savedCars, setSavedCars] = useState<SavedVehicleSuggestion[]>([]);
+  const [appliedSuggestionLabel, setAppliedSuggestionLabel] = useState<string | null>(null);
+  const vehicleTouchedRef = useRef(false);
+  const draftRestoredRef = useRef(false);
+
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<SignInMode>('signIn');
+
   const selectableProfiles = useMemo(() => PROFILES.filter((p) => p.id !== 'generic'), []);
   const selectedProfile = profileId === 'custom' ? undefined : getProfileInfo(profileId);
   const trimCapacities = selectedProfile?.capacitiesKwh ?? [];
+
+  const applyInputObject = useCallback((inp: ManualEstimateInput, options?: { keepSessions?: boolean }) => {
+    setProfileId(inp.vehicle.profileId || 'hyundai-kia');
+    setCustomName(inp.vehicle.customName ?? '');
+    setLinkedVin(inp.vehicle.vin ?? null);
+    setVehicleYear(inp.vehicle.year ?? null);
+    setOriginalUsableKwh(inp.vehicle.originalUsableKwh || 64);
+    setChemistry(inp.vehicle.chemistry ?? 'unknown');
+    setVehicleAgeYears(inp.vehicle.vehicleAgeYears ?? null);
+    setOdometerKm(inp.vehicle.odometerKm ?? null);
+    setOriginalRatedRangeKm(inp.vehicle.originalRatedRangeKm ?? null);
+    if (!options?.keepSessions && Array.isArray(inp.sessions) && inp.sessions.length > 0) {
+      setSessions(inp.sessions.map((s) => ({ ...s, media: s.media ?? [] })));
+    }
+    const cor = inp.corroboration;
+    if (cor) {
+      setBmsDisplayedUsableKwh(cor.bmsDisplayedUsableKwh ?? null);
+      setFullChargeRangeKm(cor.fullChargeRangeKm ?? null);
+      setTripDistanceKm(cor.tripDistanceKm ?? null);
+      setTripConsumptionKwhPer100km(cor.tripConsumptionKwhPer100km ?? null);
+      setTripSocUsedPct(cor.tripSocUsedPct ?? null);
+      if (cor.bmsDisplayedUsableKwh || cor.fullChargeRangeKm || cor.tripDistanceKm) {
+        setCorOpen(true);
+      }
+    }
+  }, []);
+
+  const applyVehicleSuggestion = useCallback((s: SavedVehicleSuggestion) => {
+    vehicleTouchedRef.current = true;
+    setServerResult(null);
+    setSavedNotice(null);
+    const prof = s.profileId && s.profileId !== 'generic' && getProfileInfo(s.profileId) ? s.profileId : 'custom';
+    setProfileId(prof);
+    setCustomName(s.name);
+    setLinkedVin(s.vin);
+    setVehicleYear(s.year);
+    const kwh = s.originalUsableKwh && s.originalUsableKwh >= 5 ? s.originalUsableKwh : defaultCapacityForProfile(prof);
+    setOriginalUsableKwh(kwh);
+    setChemistry(s.chemistry);
+    if (s.year && s.year >= 2008 && s.year <= new Date().getFullYear()) {
+      const approxAge = Math.max(0.5, new Date().getFullYear() - s.year);
+      setVehicleAgeYears(approxAge);
+    }
+    if (s.odometerKm !== null) {
+      setOdometerKm(s.odometerKm);
+    }
+    setAppliedSuggestionLabel(s.name);
+  }, []);
+
+  // Restore draft saved before OAuth/login redirect, if present.
+  useEffect(() => {
+    if (requestedEditId) return;
+    try {
+      const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      const parsed = JSON.parse(raw) as ManualEstimateInput;
+      if (parsed?.vehicle && Array.isArray(parsed.sessions)) {
+        draftRestoredRef.current = true;
+        vehicleTouchedRef.current = true;
+        applyInputObject(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [requestedEditId, applyInputObject]);
+
+  // If ?id=... is provided and user is signed in, load full saved manual measurement.
+  useEffect(() => {
+    if (!requestedEditId) return;
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
+    let active = true;
+    setLoadingSaved(true);
+    setServerError(null);
+    getMyManualEstimate(requestedEditId)
+      .then(({ estimate }) => {
+        if (!active) return;
+        vehicleTouchedRef.current = true;
+        setEditingId(estimate.id);
+        setEditingDateMs(estimate.measuredAt);
+        applyInputObject(estimate.input);
+        setServerResult(estimate.result);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setServerError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (active) setLoadingSaved(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestedEditId, user, applyInputObject]);
+
+  // Load saved vehicles for prefill suggestions whenever signed in.
+  useEffect(() => {
+    if (!user) {
+      setSavedCars([]);
+      return;
+    }
+    let active = true;
+    myCars()
+      .then(({ items, manualVehicles }) => {
+        if (!active) return;
+        const list: SavedVehicleSuggestion[] = [];
+        for (const c of items) {
+          const name = [c.make, c.model, c.year].filter(Boolean).join(' ') || c.vin || 'EV';
+          list.push({
+            key: c.vin ? `vin:${c.vin}` : buildManualVehicleKey({ profileId: c.profileId, customName: name }),
+            vin: c.vin,
+            profileId: c.profileId ?? null,
+            name,
+            year: c.year,
+            originalUsableKwh: c.nominalCapacityKwh ?? null,
+            chemistry: normalizeManualChemistry(c.chemistry, c.profileId),
+            odometerKm: c.odometerKm ?? null,
+            obdSoh: c.soh,
+            manualSoh: c.latestManualSoh ?? null,
+          });
+        }
+        for (const m of manualVehicles ?? []) {
+          list.push({
+            key: m.vehicleKey,
+            vin: m.vin,
+            profileId: m.profileId,
+            name: m.vehicleLabel,
+            year: m.year,
+            originalUsableKwh: m.originalUsableKwh,
+            chemistry: normalizeManualChemistry(m.chemistry, m.profileId),
+            odometerKm: m.odometerKm,
+            obdSoh: null,
+            manualSoh: m.latestManualSoh,
+          });
+        }
+        setSavedCars(list);
+
+        if (!requestedEditId && !draftRestoredRef.current) {
+          const targetByVin = requestedVin ? list.find((s) => s.vin === requestedVin.toUpperCase()) : undefined;
+          const targetByKey = requestedCarKey ? list.find((s) => s.key === requestedCarKey) : undefined;
+          const target = targetByVin ?? targetByKey ?? (!vehicleTouchedRef.current && list.length === 1 ? list[0] : undefined);
+          if (target) {
+            applyVehicleSuggestion(target);
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user, requestedEditId, requestedVin, requestedCarKey, applyVehicleSuggestion]);
 
   const currentInput = useMemo<ManualEstimateInput>(
     () => ({
       vehicle: {
         profileId,
         customName: customName.trim() || undefined,
+        vin: linkedVin || null,
+        year: vehicleYear,
         originalUsableKwh: Number.isFinite(originalUsableKwh) && originalUsableKwh >= 5 ? originalUsableKwh : 60,
         chemistry,
         vehicleAgeYears,
         odometerKm,
         originalRatedRangeKm,
       },
-      sessions: sessions.map((s) => ({
+      sessions: (canMultiSession ? sessions : sessions.slice(0, 1)).map((s) => ({
         ...s,
         startSocPct: Math.min(99, Math.max(0, Number(s.startSocPct) || 0)),
         endSocPct: Math.min(100, Math.max(1, Number(s.endSocPct) || 1)),
         energyKwh: Math.min(250, Math.max(0.2, Number(s.energyKwh) || 0.2)),
+        media: canUploadMedia ? (s.media ?? []) : [],
       })),
       corroboration: {
         bmsDisplayedUsableKwh,
@@ -188,12 +412,16 @@ export function ManualEstimatePage({
     [
       profileId,
       customName,
+      linkedVin,
+      vehicleYear,
       originalUsableKwh,
       chemistry,
       vehicleAgeYears,
       odometerKm,
       originalRatedRangeKm,
       sessions,
+      canMultiSession,
+      canUploadMedia,
       bmsDisplayedUsableKwh,
       fullChargeRangeKm,
       tripDistanceKm,
@@ -202,9 +430,27 @@ export function ManualEstimatePage({
     ],
   );
 
-  // Instant reactive estimate in browser; replaced by authoritative server result when verified.
+  // Instant reactive estimate in browser; replaced by authoritative server result when verified or saved.
   const localResult = useMemo(() => estimateManualBatterySoh(currentInput), [currentInput]);
   const result = serverResult ?? localResult;
+
+  const persistDraftForAuth = () => {
+    try {
+      const sanitized: ManualEstimateInput = {
+        ...currentInput,
+        sessions: currentInput.sessions.map((s) => ({ ...s, media: [] })),
+      };
+      window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const openAuthGate = (mode: SignInMode = 'signIn') => {
+    persistDraftForAuth();
+    setAuthMode(mode);
+    setAuthOpen(true);
+  };
 
   if (!enabled) {
     return (
@@ -229,17 +475,16 @@ export function ManualEstimatePage({
   }
 
   const handleProfileChange = (nextId: string) => {
+    vehicleTouchedRef.current = true;
+    setAppliedSuggestionLabel(null);
     setServerResult(null);
+    setSavedNotice(null);
     setProfileId(nextId);
     if (nextId === 'custom') {
       setChemistry('unknown');
       return;
     }
-    const info = getProfileInfo(nextId);
-    if (info && info.capacitiesKwh.length > 0) {
-      const midIndex = Math.min(info.capacitiesKwh.length - 1, Math.floor(info.capacitiesKwh.length / 2));
-      setOriginalUsableKwh(info.capacitiesKwh[midIndex]!);
-    }
+    setOriginalUsableKwh(defaultCapacityForProfile(nextId));
     if (nextId === 'tesla-sx') setChemistry('nca');
     else if (nextId === 'byd') setChemistry('lfp');
     else setChemistry('nmc');
@@ -247,44 +492,53 @@ export function ManualEstimatePage({
 
   const updateSession = <K extends keyof ManualChargingSession>(id: string, key: K, value: ManualChargingSession[K]) => {
     setServerResult(null);
+    setSavedNotice(null);
     setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, [key]: value } : s)));
   };
 
   const addSession = () => {
+    if (!canMultiSession) {
+      openAuthGate('signIn');
+      return;
+    }
     if (sessions.length >= MANUAL_ESTIMATE_MAX_SESSIONS) return;
     setServerResult(null);
+    setSavedNotice(null);
     setSessions((prev) => [...prev, NEW_SESSION(prev.length + 1)]);
   };
 
   const removeSession = (id: string) => {
     setServerResult(null);
+    setSavedNotice(null);
     setSessions((prev) => prev.filter((s) => s.id !== id));
   };
 
   const loadSample = () => {
+    vehicleTouchedRef.current = true;
+    setAppliedSuggestionLabel(null);
+    setEditingId(null);
+    setEditingDateMs(null);
     setServerResult(null);
     setServerError(null);
-    setProfileId(SAMPLE_INPUT.vehicle.profileId ?? 'hyundai-kia');
-    setCustomName(SAMPLE_INPUT.vehicle.customName ?? '');
-    setOriginalUsableKwh(SAMPLE_INPUT.vehicle.originalUsableKwh);
-    setChemistry(SAMPLE_INPUT.vehicle.chemistry ?? 'nmc');
-    setVehicleAgeYears(SAMPLE_INPUT.vehicle.vehicleAgeYears ?? null);
-    setOdometerKm(SAMPLE_INPUT.vehicle.odometerKm ?? null);
-    setOriginalRatedRangeKm(SAMPLE_INPUT.vehicle.originalRatedRangeKm ?? null);
-    setSessions(SAMPLE_INPUT.sessions.map((s) => ({ ...s, media: [] })));
-    setBmsDisplayedUsableKwh(SAMPLE_INPUT.corroboration?.bmsDisplayedUsableKwh ?? null);
-    setFullChargeRangeKm(SAMPLE_INPUT.corroboration?.fullChargeRangeKm ?? null);
-    setTripDistanceKm(SAMPLE_INPUT.corroboration?.tripDistanceKm ?? null);
-    setTripConsumptionKwhPer100km(SAMPLE_INPUT.corroboration?.tripConsumptionKwhPer100km ?? null);
-    setTripSocUsedPct(SAMPLE_INPUT.corroboration?.tripSocUsedPct ?? null);
-    setCorOpen(true);
+    setSavedNotice(null);
+    applyInputObject({
+      ...SAMPLE_INPUT,
+      sessions: canMultiSession ? SAMPLE_INPUT.sessions : SAMPLE_INPUT.sessions.slice(0, 1),
+    });
   };
 
   const resetAll = () => {
+    vehicleTouchedRef.current = false;
+    setAppliedSuggestionLabel(null);
+    setEditingId(null);
+    setEditingDateMs(null);
     setServerResult(null);
     setServerError(null);
+    setSavedNotice(null);
     setProfileId('hyundai-kia');
     setCustomName('');
+    setLinkedVin(null);
+    setVehicleYear(null);
     setOriginalUsableKwh(64);
     setChemistry('nmc');
     setVehicleAgeYears(null);
@@ -297,6 +551,9 @@ export function ManualEstimatePage({
     setTripConsumptionKwhPer100km(null);
     setTripSocUsedPct(null);
     setCorOpen(false);
+    if (window.location.search) {
+      window.history.replaceState(null, '', '/estimate');
+    }
   };
 
   const verifyOnServer = async () => {
@@ -309,6 +566,35 @@ export function ManualEstimatePage({
       setServerError(e instanceof Error ? e.message : String(e));
     } finally {
       setVerifying(false);
+    }
+  };
+
+  const saveToAccount = async () => {
+    if (!user) {
+      openAuthGate('signIn');
+      return;
+    }
+    setSaving(true);
+    setServerError(null);
+    setSavedNotice(null);
+    try {
+      if (editingId) {
+        const res = await updateMyManualEstimate(editingId, currentInput);
+        setServerResult(res.result);
+        setEditingDateMs(res.estimate.measuredAt);
+        setSavedNotice('updated');
+      } else {
+        const res = await saveMyManualEstimate(currentInput);
+        setServerResult(res.result);
+        setEditingId(res.estimate.id);
+        setEditingDateMs(res.estimate.measuredAt);
+        setSavedNotice('saved');
+        window.history.replaceState(null, '', `/estimate?id=${encodeURIComponent(res.estimate.id)}`);
+      }
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -334,6 +620,7 @@ export function ManualEstimatePage({
     }
   };
 
+  const visibleSessions = canMultiSession ? sessions : sessions.slice(0, 1);
   const sohText = result.estimatedSohPct === null ? '—' : `${formatNumber(locale, result.estimatedSohPct, 1)}%`;
 
   return (
@@ -369,12 +656,82 @@ export function ManualEstimatePage({
         </div>
       </section>
 
+      {loadingSaved && (
+        <Banner kind="info" icon="info">
+          {t('manual.loadingSaved')}
+        </Banner>
+      )}
+
+      {editingId && editingDateMs && !loadingSaved && (
+        <Banner kind="info" icon="check">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t('manual.editingNotice', { date: formatDateTime(locale, new Date(editingDateMs).toISOString()) })}</span>
+            <button
+              type="button"
+              className="font-semibold text-[var(--accent)] hover:underline underline-offset-2 text-xs"
+              onClick={() => onOpenAccount('cars')}
+            >
+              {t('manual.viewAccount')} →
+            </button>
+          </div>
+        </Banner>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left/Main column: Inputs */}
         <div className="lg:col-span-7 space-y-6">
           {/* 1. Vehicle Baseline */}
           <Card title={t('manual.vehicleCard')} icon="car">
             <div className="space-y-4">
+              {/* Saved Vehicle Suggestions for Logged-In Users */}
+              {user && savedCars.length > 0 && (
+                <div className="rounded-[8px] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--accent-soft)] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[var(--text)]">{t('manual.suggest.title')}</div>
+                    <span className="text-[11px] text-[var(--text-2)]">{t('manual.suggest.hint')}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {savedCars.map((car) => {
+                      const active =
+                        (car.vin && linkedVin === car.vin) ||
+                        (!car.vin && customName === car.name);
+                      return (
+                        <button
+                          key={car.key}
+                          type="button"
+                          onClick={() => applyVehicleSuggestion(car)}
+                          className={`inline-flex flex-wrap items-center gap-2 rounded-[6px] border px-3 py-2 text-left text-xs transition-colors ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--surface)] text-[var(--text)] shadow-xs'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <span className="font-semibold text-[var(--text)]">{car.name}</span>
+                          {car.originalUsableKwh && (
+                            <span className="mono text-[11px] text-[var(--text-3)]">{car.originalUsableKwh} kWh</span>
+                          )}
+                          {car.obdSoh !== null && (
+                            <span className="mono text-[11px] font-semibold text-[var(--good)]">
+                              {t('manual.suggest.sourceObd', { soh: formatNumber(locale, car.obdSoh, 1) })}
+                            </span>
+                          )}
+                          {car.manualSoh !== null && (
+                            <span className="mono text-[11px] font-semibold text-[var(--accent)]">
+                              {t('manual.suggest.sourceManual', { soh: formatNumber(locale, car.manualSoh, 1) })}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {appliedSuggestionLabel && (
+                    <div className="text-[11px] font-medium text-[var(--good)]">
+                      {t('manual.suggest.applied', { car: appliedSuggestionLabel })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label htmlFor="manual-profile" className="block text-xs font-medium text-[var(--text-2)]">
@@ -407,7 +764,9 @@ export function ManualEstimatePage({
                     value={customName}
                     placeholder={t('manual.customNamePlaceholder')}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setCustomName(e.target.value);
                     }}
                   />
@@ -426,7 +785,9 @@ export function ManualEstimatePage({
                       value={trimCapacities.includes(originalUsableKwh) ? String(originalUsableKwh) : ''}
                       onChange={(e) => {
                         if (!e.target.value) return;
+                        vehicleTouchedRef.current = true;
                         setServerResult(null);
+                        setSavedNotice(null);
                         setOriginalUsableKwh(Number(e.target.value));
                       }}
                     >
@@ -453,7 +814,9 @@ export function ManualEstimatePage({
                     className="input-control mono tabular-nums"
                     value={originalUsableKwh}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setOriginalUsableKwh(Number(e.target.value) || 0);
                     }}
                   />
@@ -468,7 +831,9 @@ export function ManualEstimatePage({
                     className="input-control"
                     value={chemistry}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setChemistry(e.target.value as BatteryChemistry);
                     }}
                   >
@@ -497,7 +862,9 @@ export function ManualEstimatePage({
                     className="input-control mono tabular-nums"
                     value={vehicleAgeYears ?? ''}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setVehicleAgeYears(numOrNull(e.target.value));
                     }}
                   />
@@ -517,7 +884,9 @@ export function ManualEstimatePage({
                     className="input-control mono tabular-nums"
                     value={odometerKm ?? ''}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setOdometerKm(numOrNull(e.target.value));
                     }}
                   />
@@ -537,7 +906,9 @@ export function ManualEstimatePage({
                     className="input-control mono tabular-nums"
                     value={originalRatedRangeKm ?? ''}
                     onChange={(e) => {
+                      vehicleTouchedRef.current = true;
                       setServerResult(null);
+                      setSavedNotice(null);
                       setOriginalRatedRangeKm(numOrNull(e.target.value));
                     }}
                   />
@@ -555,21 +926,39 @@ export function ManualEstimatePage({
               <button
                 type="button"
                 onClick={addSession}
-                disabled={sessions.length >= MANUAL_ESTIMATE_MAX_SESSIONS}
+                disabled={canMultiSession && sessions.length >= MANUAL_ESTIMATE_MAX_SESSIONS}
                 className="btn-base btn-primary !min-h-[38px] !px-3 text-xs"
               >
-                <Icon name="plus" size={14} />
+                <Icon name={canMultiSession ? 'plus' : 'lock'} size={14} />
                 <span>{t('manual.addSession')}</span>
               </button>
             }
           >
             <div className="space-y-4">
-              {sessions.map((session, index) => {
+              {!user && (
+                <div className="rounded-[8px] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--accent-soft)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span className="text-[var(--accent)] mt-0.5 shrink-0">
+                      <Icon name="lock" size={16} />
+                    </span>
+                    <p className="text-xs text-[var(--text)] leading-relaxed">{t('manual.auth.guestBanner')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAuthGate('signIn')}
+                    className="btn-base btn-primary !min-h-[36px] !px-3.5 text-xs shrink-0"
+                  >
+                    {t('manual.auth.signInBtn')}
+                  </button>
+                </div>
+              )}
+
+              {visibleSessions.map((sess, index) => {
                 const analysis = localResult.sessionResults[index];
-                const delta = session.endSocPct - session.startSocPct;
+                const delta = sess.endSocPct - sess.startSocPct;
                 return (
                   <div
-                    key={session.id}
+                    key={sess.id}
                     className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-4 space-y-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
@@ -581,16 +970,16 @@ export function ManualEstimatePage({
                           type="text"
                           maxLength={80}
                           placeholder={t('manual.sessionNamePlaceholder')}
-                          value={session.label ?? ''}
-                          onChange={(e) => updateSession(session.id, 'label', e.target.value)}
+                          value={sess.label ?? ''}
+                          onChange={(e) => updateSession(sess.id, 'label', e.target.value)}
                           className="input-control !min-h-[34px] !py-1 text-xs flex-1 min-w-[160px]"
                         />
                       </div>
 
-                      {sessions.length > 1 && (
+                      {visibleSessions.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => removeSession(session.id)}
+                          onClick={() => removeSession(sess.id)}
                           aria-label={t('manual.removeSession')}
                           title={t('manual.removeSession')}
                           className="inline-flex h-8 items-center gap-1 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--bad)] hover:border-[var(--bad)] transition-colors"
@@ -603,14 +992,14 @@ export function ManualEstimatePage({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div className="space-y-1">
-                        <label htmlFor={`charger-${session.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        <label htmlFor={`charger-${sess.id}`} className="block text-xs font-medium text-[var(--text-2)]">
                           {t('manual.chargerType')}
                         </label>
                         <select
-                          id={`charger-${session.id}`}
+                          id={`charger-${sess.id}`}
                           className="input-control !min-h-[38px] !py-1.5 text-xs"
-                          value={session.chargerType}
-                          onChange={(e) => updateSession(session.id, 'chargerType', e.target.value as ChargerType)}
+                          value={sess.chargerType}
+                          onChange={(e) => updateSession(sess.id, 'chargerType', e.target.value as ChargerType)}
                         >
                           {CHARGER_TYPES.map((ct) => (
                             <option key={ct} value={ct}>
@@ -621,14 +1010,14 @@ export function ManualEstimatePage({
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`source-${session.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        <label htmlFor={`source-${sess.id}`} className="block text-xs font-medium text-[var(--text-2)]">
                           {t('manual.energySource')}
                         </label>
                         <select
-                          id={`source-${session.id}`}
+                          id={`source-${sess.id}`}
                           className="input-control !min-h-[38px] !py-1.5 text-xs"
-                          value={session.energySource}
-                          onChange={(e) => updateSession(session.id, 'energySource', e.target.value as EnergySource)}
+                          value={sess.energySource}
+                          onChange={(e) => updateSession(sess.id, 'energySource', e.target.value as EnergySource)}
                         >
                           {ENERGY_SOURCES.map((es) => (
                             <option key={es} value={es}>
@@ -641,116 +1030,116 @@ export function ManualEstimatePage({
 
                     <div className="grid grid-cols-3 gap-3">
                       <div className="space-y-1">
-                        <label htmlFor={`start-${session.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        <label htmlFor={`start-${sess.id}`} className="block text-xs font-medium text-[var(--text-2)]">
                           {t('manual.startSoc')}
                         </label>
                         <input
-                          id={`start-${session.id}`}
+                          id={`start-${sess.id}`}
                           type="number"
                           min={0}
                           max={99}
                           step={1}
                           className="input-control mono tabular-nums !min-h-[38px]"
-                          value={session.startSocPct}
-                          onChange={(e) => updateSession(session.id, 'startSocPct', Number(e.target.value) || 0)}
+                          value={sess.startSocPct}
+                          onChange={(e) => updateSession(sess.id, 'startSocPct', Number(e.target.value) || 0)}
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`end-${session.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        <label htmlFor={`end-${sess.id}`} className="block text-xs font-medium text-[var(--text-2)]">
                           {t('manual.endSoc')}
                         </label>
                         <input
-                          id={`end-${session.id}`}
+                          id={`end-${sess.id}`}
                           type="number"
                           min={1}
                           max={100}
                           step={1}
                           className="input-control mono tabular-nums !min-h-[38px]"
-                          value={session.endSocPct}
-                          onChange={(e) => updateSession(session.id, 'endSocPct', Number(e.target.value) || 0)}
+                          value={sess.endSocPct}
+                          onChange={(e) => updateSession(sess.id, 'endSocPct', Number(e.target.value) || 0)}
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`kwh-${session.id}`} className="block text-xs font-medium text-[var(--text-2)]">
+                        <label htmlFor={`kwh-${sess.id}`} className="block text-xs font-medium text-[var(--text-2)]">
                           {t('manual.energyKwh')}
                         </label>
                         <input
-                          id={`kwh-${session.id}`}
+                          id={`kwh-${sess.id}`}
                           type="number"
                           min={0.2}
                           max={250}
                           step={0.1}
                           className="input-control mono tabular-nums !min-h-[38px]"
-                          value={session.energyKwh}
-                          onChange={(e) => updateSession(session.id, 'energyKwh', Number(e.target.value) || 0)}
+                          value={sess.energyKwh}
+                          onChange={(e) => updateSession(sess.id, 'energyKwh', Number(e.target.value) || 0)}
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div className="space-y-1">
-                        <label htmlFor={`temp-${session.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                        <label htmlFor={`temp-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
                           {t('manual.ambientTemp')}
                         </label>
                         <input
-                          id={`temp-${session.id}`}
+                          id={`temp-${sess.id}`}
                           type="number"
                           min={-40}
                           max={60}
                           step={1}
                           placeholder="18"
                           className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={session.ambientTempC ?? ''}
-                          onChange={(e) => updateSession(session.id, 'ambientTempC', numOrNull(e.target.value))}
+                          value={sess.ambientTempC ?? ''}
+                          onChange={(e) => updateSession(sess.id, 'ambientTempC', numOrNull(e.target.value))}
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`power-${session.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                        <label htmlFor={`power-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
                           {t('manual.powerKw')}
                         </label>
                         <input
-                          id={`power-${session.id}`}
+                          id={`power-${sess.id}`}
                           type="number"
                           min={0.5}
                           max={500}
                           step={0.1}
                           placeholder="11"
                           className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={session.powerKw ?? ''}
-                          onChange={(e) => updateSession(session.id, 'powerKw', numOrNull(e.target.value))}
+                          value={sess.powerKw ?? ''}
+                          onChange={(e) => updateSession(sess.id, 'powerKw', numOrNull(e.target.value))}
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`dur-${session.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                        <label htmlFor={`dur-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
                           {t('manual.durationMin')}
                         </label>
                         <input
-                          id={`dur-${session.id}`}
+                          id={`dur-${sess.id}`}
                           type="number"
                           min={1}
                           max={4320}
                           step={1}
                           placeholder="180"
                           className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={session.durationMin ?? ''}
-                          onChange={(e) => updateSession(session.id, 'durationMin', numOrNull(e.target.value))}
+                          value={sess.durationMin ?? ''}
+                          onChange={(e) => updateSession(sess.id, 'durationMin', numOrNull(e.target.value))}
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label htmlFor={`date-${session.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                        <label htmlFor={`date-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
                           {t('manual.date')}
                         </label>
                         <input
-                          id={`date-${session.id}`}
+                          id={`date-${sess.id}`}
                           type="date"
                           className="input-control mono !min-h-[36px] text-xs"
-                          value={session.date ?? ''}
-                          onChange={(e) => updateSession(session.id, 'date', e.target.value)}
+                          value={sess.date ?? ''}
+                          onChange={(e) => updateSession(sess.id, 'date', e.target.value)}
                         />
                       </div>
                     </div>
@@ -759,8 +1148,8 @@ export function ManualEstimatePage({
                       <input
                         type="checkbox"
                         className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                        checked={Boolean(session.climateOrPreconditioningOn)}
-                        onChange={(e) => updateSession(session.id, 'climateOrPreconditioningOn', e.target.checked)}
+                        checked={Boolean(sess.climateOrPreconditioningOn)}
+                        onChange={(e) => updateSession(sess.id, 'climateOrPreconditioningOn', e.target.checked)}
                       />
                       <span>{t('manual.climateOn')}</span>
                     </label>
@@ -780,9 +1169,11 @@ export function ManualEstimatePage({
                     </div>
 
                     <SessionMediaUpload
-                      sessionId={session.id}
-                      media={session.media ?? []}
-                      onChange={(nextMedia: SessionMediaItem[]) => updateSession(session.id, 'media', nextMedia)}
+                      sessionId={sess.id}
+                      media={sess.media ?? []}
+                      canUpload={canUploadMedia}
+                      onRequireAuth={() => openAuthGate('signIn')}
+                      onChange={(nextMedia: SessionMediaItem[]) => updateSession(sess.id, 'media', nextMedia)}
                     />
                   </div>
                 );
@@ -825,6 +1216,7 @@ export function ManualEstimatePage({
                     value={bmsDisplayedUsableKwh ?? ''}
                     onChange={(e) => {
                       setServerResult(null);
+                      setSavedNotice(null);
                       setBmsDisplayedUsableKwh(numOrNull(e.target.value));
                     }}
                   />
@@ -845,6 +1237,7 @@ export function ManualEstimatePage({
                     value={fullChargeRangeKm ?? ''}
                     onChange={(e) => {
                       setServerResult(null);
+                      setSavedNotice(null);
                       setFullChargeRangeKm(numOrNull(e.target.value));
                     }}
                   />
@@ -867,6 +1260,7 @@ export function ManualEstimatePage({
                     value={tripDistanceKm ?? ''}
                     onChange={(e) => {
                       setServerResult(null);
+                      setSavedNotice(null);
                       setTripDistanceKm(numOrNull(e.target.value));
                     }}
                   />
@@ -887,6 +1281,7 @@ export function ManualEstimatePage({
                     value={tripConsumptionKwhPer100km ?? ''}
                     onChange={(e) => {
                       setServerResult(null);
+                      setSavedNotice(null);
                       setTripConsumptionKwhPer100km(numOrNull(e.target.value));
                     }}
                   />
@@ -907,6 +1302,7 @@ export function ManualEstimatePage({
                     value={tripSocUsedPct ?? ''}
                     onChange={(e) => {
                       setServerResult(null);
+                      setSavedNotice(null);
                       setTripSocUsedPct(numOrNull(e.target.value));
                     }}
                   />
@@ -915,17 +1311,39 @@ export function ManualEstimatePage({
             </div>
           </Card>
 
-          {/* Server Verify Action */}
+          {/* Save / Verify Actions */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={verifyOnServer}
-              disabled={verifying}
-              className="btn-base btn-primary !min-h-[44px] w-full sm:w-auto"
-            >
-              <Icon name="shield" size={16} />
-              <span>{verifying ? t('manual.verifying') : t('manual.verifyBtn')}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={saveToAccount}
+                disabled={saving}
+                className="btn-base btn-primary !min-h-[44px] w-full sm:w-auto"
+              >
+                <Icon name={user ? 'shield' : 'lock'} size={16} />
+                <span>
+                  {user
+                    ? saving
+                      ? t('manual.saving')
+                      : editingId
+                        ? t('manual.updateBtn')
+                        : t('manual.saveBtn')
+                    : t('manual.auth.signInBtn')}
+                </span>
+              </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={verifyOnServer}
+                  disabled={verifying}
+                  className="btn-base btn-secondary !min-h-[44px] text-xs"
+                >
+                  <Icon name="check" size={14} />
+                  <span>{verifying ? t('manual.verifying') : t('manual.verifyBtn')}</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={copySummary} className="btn-base btn-secondary !min-h-[40px] !text-xs">
@@ -939,7 +1357,21 @@ export function ManualEstimatePage({
             </div>
           </div>
 
-          {serverResult && (
+          {savedNotice && (
+            <Banner kind="info" icon="check">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t(savedNotice === 'updated' ? 'manual.updatedOk' : 'manual.savedOk')}</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenAccount('cars')}
+                  className="font-semibold text-[var(--accent)] hover:underline underline-offset-2 text-xs"
+                >
+                  {t('manual.viewAccount')} →
+                </button>
+              </div>
+            </Banner>
+          )}
+          {serverResult && !savedNotice && (
             <Banner kind="info" icon="check">
               {t('manual.verifiedOk')}
             </Banner>
@@ -1248,6 +1680,48 @@ export function ManualEstimatePage({
           </Card>
         </div>
       </div>
+
+      {/* Inline Sign In / Register Modal for Multi-Session & Media Gating */}
+      {authOpen && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('manual.auth.gateTitle')}
+          onClick={() => setAuthOpen(false)}
+        >
+          <div className="w-full max-w-md space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-xs text-white/90 font-medium">{t('manual.auth.gateHint')}</p>
+              <button
+                type="button"
+                onClick={() => setAuthOpen(false)}
+                aria-label={t('common.close')}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-white/20 bg-black/40 text-white hover:bg-black/60"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            {session.accounts.enabled ? (
+              <SignIn
+                accounts={session.accounts}
+                mode={authMode}
+                onMode={setAuthMode}
+                oauthNext="/estimate"
+                title={t('manual.auth.gateTitle')}
+                onSignedIn={(signed) => {
+                  onUser(signed);
+                  setAuthOpen(false);
+                }}
+              />
+            ) : (
+              <Banner kind="info" icon="info">
+                {t('account.error.unavailable')}
+              </Banner>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

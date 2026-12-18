@@ -250,8 +250,10 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
     // Several scans on one day: space them evenly instead of piling them up.
     const byIndex = t1 - t0 < 3_600_000;
     const values = data.map((d) => d.value);
-    let lo = Math.min(...values);
-    let hi = Math.max(...values);
+    const bandLow = metric.id === 'soh' ? data.map((d) => d.point.confidenceLowPct ?? d.value) : values;
+    const bandHigh = metric.id === 'soh' ? data.map((d) => d.point.confidenceHighPct ?? d.value) : values;
+    let lo = Math.min(...values, ...bandLow);
+    let hi = Math.max(...values, ...bandHigh);
     const showWarranty = metric.id === 'soh' && lo < WARRANTY_SOH + 8;
     if (metric.id === 'soh') {
       hi = Math.max(hi, Math.min(100, hi + 2));
@@ -311,9 +313,28 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
   const lastX = geometry.xs[data.length - 1]!;
   const activeX = hover !== null ? geometry.xs[hover]! : 0;
   const tooltipPlaceRight = activeX <= W * 0.55;
+  const hasObd = data.some((d) => (d.point.sourceKind ?? 'obd') === 'obd');
+  const hasManual = data.some((d) => d.point.sourceKind === 'manual');
 
   return (
-    <div ref={boxRef} className="relative w-full">
+    <div ref={boxRef} className="relative w-full space-y-2">
+      {hasManual && (
+        <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-2)]">
+          {hasObd && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+              <span>{t('account.source.obd')}</span>
+            </span>
+          )}
+          {hasManual && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[var(--accent)] bg-[var(--surface)]" aria-hidden="true" />
+              <span>{t('account.source.manual')}</span>
+            </span>
+          )}
+        </div>
+      )}
+
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
@@ -374,27 +395,46 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
         )}
 
         <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
-        {data.map((d, i) => (
-          <g key={d.point.id}>
-            <circle
-              cx={geometry.xs[i]}
-              cy={geometry.y(d.value)}
-              r={16}
-              fill="transparent"
-              className="cursor-pointer"
-              onClick={() => setHover(i)}
-            />
-            <circle
-              cx={geometry.xs[i]}
-              cy={geometry.y(d.value)}
-              r={hover === i ? 6.5 : 4.5}
-              fill="var(--accent)"
-              stroke="var(--surface)"
-              strokeWidth={2}
-              className="pointer-events-none"
-            />
-          </g>
-        ))}
+
+        {metric.id === 'soh' &&
+          data.map((d, i) => {
+            if (d.point.sourceKind !== 'manual' || d.point.confidenceLowPct == null || d.point.confidenceHighPct == null) return null;
+            const cx = geometry.xs[i]!;
+            const yLow = geometry.y(d.point.confidenceLowPct);
+            const yHigh = geometry.y(d.point.confidenceHighPct);
+            return (
+              <g key={`${d.point.id}-band`} opacity={0.45}>
+                <line x1={cx} x2={cx} y1={yHigh} y2={yLow} stroke="var(--accent)" strokeWidth={2} />
+                <line x1={cx - 4} x2={cx + 4} y1={yHigh} y2={yHigh} stroke="var(--accent)" strokeWidth={1.5} />
+                <line x1={cx - 4} x2={cx + 4} y1={yLow} y2={yLow} stroke="var(--accent)" strokeWidth={1.5} />
+              </g>
+            );
+          })}
+
+        {data.map((d, i) => {
+          const isManual = d.point.sourceKind === 'manual';
+          return (
+            <g key={d.point.id}>
+              <circle
+                cx={geometry.xs[i]}
+                cy={geometry.y(d.value)}
+                r={16}
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => setHover(i)}
+              />
+              <circle
+                cx={geometry.xs[i]}
+                cy={geometry.y(d.value)}
+                r={hover === i ? 6.5 : 4.5}
+                fill={isManual ? 'var(--surface)' : 'var(--accent)'}
+                stroke={isManual ? 'var(--accent)' : 'var(--surface)'}
+                strokeWidth={isManual ? 2.5 : 2}
+                className="pointer-events-none"
+              />
+            </g>
+          );
+        })}
         {/* The newest value, labelled at the end of the line. */}
         <text
           x={lastX}
@@ -410,20 +450,33 @@ function TrendChart({ points, metric }: { points: HistoryPoint[]; metric: (typeo
 
       {active && hover !== null && (
         <div
-          className="pointer-events-none absolute top-2 z-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-lg text-xs min-w-[150px] max-w-[220px]"
+          className="pointer-events-none absolute top-7 z-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-lg text-xs min-w-[165px] max-w-[240px]"
           style={
             tooltipPlaceRight
-              ? { left: `${Math.min(Math.max(8, activeX + 10), Math.max(8, W - 170))}px` }
-              : { right: `${Math.min(Math.max(8, W - activeX + 10), Math.max(8, W - 170))}px` }
+              ? { left: `${Math.min(Math.max(8, activeX + 10), Math.max(8, W - 185))}px` }
+              : { right: `${Math.min(Math.max(8, W - activeX + 10), Math.max(8, W - 185))}px` }
           }
           role="status"
         >
           <div className="text-[var(--text-3)]">{formatDateTime(locale, new Date(active.point.scannedAt).toISOString())}</div>
-          <div className="flex items-center gap-2 mt-1">
-            <span className="inline-block h-[2px] w-3 rounded bg-[var(--accent)]" aria-hidden="true" />
-            <strong className="mono text-sm text-[var(--text)]">{format(active.value)}</strong>
-            <span className="text-[var(--text-2)] whitespace-nowrap">{t(metric.key)}</span>
+          <div className="text-[11px] font-semibold text-[var(--accent)] mt-0.5">
+            {active.point.sourceKind === 'manual' ? t('account.source.manual') : t('account.source.obd')}
           </div>
+          <div className="flex items-center gap-2 mt-1">
+            <span
+              className={`inline-block h-2.5 w-2.5 rounded-full ${
+                active.point.sourceKind === 'manual' ? 'border-2 border-[var(--accent)] bg-[var(--surface)]' : 'bg-[var(--accent)]'
+              }`}
+              aria-hidden="true"
+            />
+            <strong className="mono text-sm text-[var(--text)]">{format(active.value)}</strong>
+            {active.point.sourceKind === 'manual' && metric.id === 'soh' && active.point.marginPct != null && (
+              <span className="mono text-[11px] text-[var(--text-3)]">±{formatNumber(locale, active.point.marginPct, 1)}%</span>
+            )}
+          </div>
+          {active.point.sourceKind === 'manual' && active.point.sessionCount != null && (
+            <div className="text-[var(--text-2)] mt-0.5">{t('account.manualSessionsCount', { n: active.point.sessionCount })}</div>
+          )}
           {active.point.odometerKm !== null && (
             <div className="text-[var(--text-2)] mt-0.5 mono">{formatNumber(locale, active.point.odometerKm, 0)} km</div>
           )}
@@ -442,6 +495,7 @@ function HistoryTable({ points }: { points: HistoryPoint[] }) {
         <thead>
           <tr className="text-left text-xs text-[var(--text-3)] border-b border-[var(--border)]">
             <th className="py-2 pr-4 font-medium">{t('history.col.date')}</th>
+            <th className="py-2 pr-4 font-medium">{t('history.sourceLabel')}</th>
             <th className="py-2 pr-4 font-medium text-right">{t('history.metric.soh')}</th>
             <th className="py-2 pr-4 font-medium text-right">{t('history.metric.usable')}</th>
             <th className="py-2 pr-4 font-medium text-right">{t('field.odometer')}</th>
@@ -450,16 +504,28 @@ function HistoryTable({ points }: { points: HistoryPoint[] }) {
           </tr>
         </thead>
         <tbody>
-          {[...points].reverse().map((p) => (
-            <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
-              <td className="py-2 pr-4 text-[var(--text-2)] whitespace-nowrap">{formatDateTime(locale, new Date(p.scannedAt).toISOString())}</td>
-              <td className="py-2 pr-4 text-right mono font-semibold text-[var(--text)]">{cell(p.sohPct, 1, '%')}</td>
-              <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.usableKwh, 1, ' kWh')}</td>
-              <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.odometerKm, 0, ' km')}</td>
-              <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.cellDeltaMv, 0, ' mV')}</td>
-              <td className="py-2 text-right text-[var(--text-2)] whitespace-nowrap">{t(`verdict.${p.verdict}` as MessageKey)}</td>
-            </tr>
-          ))}
+          {[...points].reverse().map((p) => {
+            const isManual = p.sourceKind === 'manual';
+            return (
+              <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
+                <td className="py-2 pr-4 text-[var(--text-2)] whitespace-nowrap">{formatDateTime(locale, new Date(p.scannedAt).toISOString())}</td>
+                <td className="py-2 pr-4 text-xs font-medium text-[var(--text-2)] whitespace-nowrap">
+                  {t(isManual ? 'account.source.manual' : 'account.source.obd')}
+                  {isManual && p.sessionCount ? ` (${p.sessionCount})` : ''}
+                </td>
+                <td className="py-2 pr-4 text-right mono font-semibold text-[var(--text)] whitespace-nowrap">
+                  {cell(p.sohPct, 1, '%')}
+                  {isManual && p.marginPct != null && (
+                    <span className="text-xs font-normal text-[var(--text-3)]"> ±{formatNumber(locale, p.marginPct, 1)}%</span>
+                  )}
+                </td>
+                <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.usableKwh, 1, ' kWh')}</td>
+                <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.odometerKm, 0, ' km')}</td>
+                <td className="py-2 pr-4 text-right mono text-[var(--text)]">{cell(p.cellDeltaMv, 0, ' mV')}</td>
+                <td className="py-2 text-right text-[var(--text-2)] whitespace-nowrap">{t(`verdict.${p.verdict}` as MessageKey)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

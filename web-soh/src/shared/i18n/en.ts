@@ -873,6 +873,41 @@ export const en = {
   'manual.tip.use_ac_wallbox_session': 'Add a mild-weather AC wallbox (7–11 kW) charge for the cleanest loss model.',
   'manual.tip.specify_ambient_temp': 'Fill in ambient temperature (°C) on sessions to refine cold/warm thermal loss compensation.',
   'manual.tip.add_trip_or_range_corroboration': 'Optional: add a reference drive trip or 100% range reading to cross-check charging energy.',
+
+  'manual.auth.guestBanner': 'Guest preview allows 1 session without attachments. Sign in or register for multi-session analysis, media uploads, and saving to your garage.',
+  'manual.auth.signInBtn': 'Sign in / Register',
+  'manual.auth.gateTitle': 'Account required for multi-session & media',
+  'manual.auth.gateHint': 'Create a free account or sign in to add multiple charging sessions, upload receipt/dashboard media, and save SOH measurements to your vehicle history.',
+  'manual.media.lockedTitle': 'Media upload for signed-in users',
+  'manual.media.lockedHint': 'Sign in or create a free account to attach up to 3 photos or PDF receipts per charging session.',
+
+  'manual.suggest.title': 'Suggested from your saved cars',
+  'manual.suggest.hint': 'Click a vehicle from your account to prefill battery capacity, chemistry, age, and mileage.',
+  'manual.suggest.applied': 'Prefilled from your saved car ({car}).',
+  'manual.suggest.sourceObd': 'OBD {soh}%',
+  'manual.suggest.sourceManual': 'Manual {soh}%',
+
+  'manual.saveBtn': 'Save measurement to account',
+  'manual.updateBtn': 'Update saved measurement',
+  'manual.saving': 'Saving to account…',
+  'manual.savedOk': 'Measurement saved to your account.',
+  'manual.updatedOk': 'Saved measurement updated.',
+  'manual.viewAccount': 'Open in Account',
+  'manual.editingNotice': 'Editing saved measurement from {date}. Add new charging sessions below and update to save.',
+  'manual.loadingSaved': 'Loading saved measurement…',
+
+  'account.manualMeasurements': 'Manual SOH measurements',
+  'account.manualMeasurementsNone': 'No manual SOH measurements saved yet.',
+  'account.manualNew': 'New manual estimate',
+  'account.manualAddSession': 'Open / add sessions',
+  'account.manualSessionsCount': '{n} sessions',
+  'account.manualMediaCount': '{n} files',
+  'account.manualDeleteConfirm': 'Delete this saved manual measurement?',
+  'account.source.obd': 'OBD verified',
+  'account.source.manual': 'Manual estimate',
+  'account.source.hybrid': 'OBD + Manual',
+  'account.noHistoryYet': 'No OBD scans or manual measurements saved yet.',
+  'history.sourceLabel': 'Source',
 } as const;
 
 export type MessageKey = keyof typeof en;

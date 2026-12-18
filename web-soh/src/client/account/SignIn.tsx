@@ -62,6 +62,7 @@ export function SignIn({
   onSignedIn,
   resetToken,
   title,
+  oauthNext = '/account',
 }: {
   accounts: SessionInfo['accounts'];
   mode: SignInMode;
@@ -69,6 +70,7 @@ export function SignIn({
   onSignedIn(user: AccountUser): void;
   resetToken?: string | null;
   title?: ReactNode;
+  oauthNext?: string;
 }) {
   const { t, locale } = usePreferences();
   const [email, setEmail] = useState('');
@@ -129,7 +131,7 @@ export function SignIn({
                 key={provider}
                 type="button"
                 className="btn-base btn-secondary w-full !min-h-[44px]"
-                onClick={() => startProviderSignIn(provider)}
+                onClick={() => startProviderSignIn(provider, oauthNext)}
               >
                 <ProviderMark provider={provider} />
                 {t('account.continueWith', { provider: t(`account.provider.${provider}` as MessageKey) })}

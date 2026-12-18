@@ -10,6 +10,8 @@ export interface HistoryPoint {
   id: string;
   /** When the car was read (ms). */
   scannedAt: number;
+  /** Measurement origin: direct OBD scan vs user charging-session manual estimation. */
+  sourceKind?: 'obd' | 'manual';
   sohPct: number | null;
   sohSource: SohSource | null;
   verdict: Verdict;
@@ -24,6 +26,10 @@ export interface HistoryPoint {
   chargedKwh: number | null;
   dischargedKwh: number | null;
   dtcCount: number;
+  confidenceLowPct?: number | null;
+  confidenceHighPct?: number | null;
+  marginPct?: number | null;
+  sessionCount?: number | null;
 }
 
 const value = (n: number | undefined | null): number | null => (n === undefined || n === null || !Number.isFinite(n) ? null : n);
@@ -39,6 +45,7 @@ export function historyPoint(
     return {
       id,
       scannedAt,
+      sourceKind: 'obd',
       sohPct: fallback.soh,
       sohSource: null,
       verdict: fallback.verdict as Verdict,
@@ -59,6 +66,7 @@ export function historyPoint(
   return {
     id,
     scannedAt,
+    sourceKind: 'obd',
     sohPct: health.sohPct === null ? null : Math.round(health.sohPct * 10) / 10,
     sohSource: health.sohSource,
     verdict: health.verdict,
@@ -72,6 +80,44 @@ export function historyPoint(
     chargedKwh: value(report.counters.chargedKwh),
     dischargedKwh: value(report.counters.dischargedKwh),
     dtcCount: report.dtcs.length,
+  };
+}
+
+/** One saved manual SOH measurement as a history point. */
+export function manualHistoryPoint(entry: {
+  id: string;
+  measuredAt: number;
+  sohPct: number | null;
+  verdict: Verdict;
+  usableKwh: number | null;
+  originalUsableKwh: number;
+  odometerKm: number | null;
+  confidenceLowPct: number | null;
+  confidenceHighPct: number | null;
+  marginPct: number | null;
+  sessionCount: number;
+}): HistoryPoint {
+  return {
+    id: `manual:${entry.id}`,
+    scannedAt: entry.measuredAt,
+    sourceKind: 'manual',
+    sohPct: entry.sohPct,
+    sohSource: null,
+    verdict: entry.verdict,
+    usableKwh: entry.usableKwh,
+    referenceKwh: entry.originalUsableKwh,
+    odometerKm: entry.odometerKm,
+    cellDeltaMv: null,
+    cellMinV: null,
+    cellMaxV: null,
+    tempMaxC: null,
+    chargedKwh: null,
+    dischargedKwh: null,
+    dtcCount: 0,
+    confidenceLowPct: entry.confidenceLowPct,
+    confidenceHighPct: entry.confidenceHighPct,
+    marginPct: entry.marginPct,
+    sessionCount: entry.sessionCount,
   };
 }
 
@@ -130,6 +176,10 @@ export function summarizeHistory(input: HistoryPoint[]): HistorySummary | null {
   let trend: HistoryTrend = 'unknown';
   if (sohChange !== null) trend = sohChange <= -STABLE_BAND_PCT ? 'declining' : sohChange >= STABLE_BAND_PCT ? 'improved' : 'stable';
 
+  const hasObd = points.some((p) => (p.sourceKind ?? 'obd') === 'obd');
+  const hasManual = points.some((p) => p.sourceKind === 'manual');
+  const obdSources = new Set(points.filter((p) => (p.sourceKind ?? 'obd') === 'obd' && p.sohSource !== null).map((p) => p.sohSource));
+
   return {
     first,
     last,
@@ -147,7 +197,7 @@ export function summarizeHistory(input: HistoryPoint[]): HistorySummary | null {
     chargedKwh: chargedKwh === null ? null : Math.round(chargedKwh),
     cycles: chargedKwh !== null && pack ? round(chargedKwh / pack, 1) : null,
     trend,
-    mixedSources: first.sohSource !== null && last.sohSource !== null && first.sohSource !== last.sohSource,
+    mixedSources: (hasObd && hasManual) || obdSources.size > 1,
     sohMin: sohs.length ? Math.min(...sohs) : null,
     sohMax: sohs.length ? Math.max(...sohs) : null,
   };
