@@ -23,6 +23,7 @@ import { enabledProviders } from '../oauth.js';
 import { canSendMail } from '../email.js';
 import { USER_PASSWORD_MIN_LENGTH } from '../auth.js';
 import { SESSION_COOKIE } from '../auth.js';
+import { AiAnalysisError } from '../ai/reportAnalysis.js';
 import type { Context } from '../context.js';
 import { renderReportPdf } from '../pdf/buildReport.js';
 import { CanDebugUploadSchema } from '../store/canDebug.js';
@@ -144,6 +145,7 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
       autoDetectVehicle: settings.autoDetectVehicle,
       debugCanEnabled: settings.debugCanEnabled,
       manualEstimateEnabled: settings.manualEstimateEnabled,
+      aiAnalysisEnabled: settings.aiAnalysisEnabled,
       visitorCountry,
       shopConfig: pricing
         ? {
@@ -474,6 +476,61 @@ export function registerClientRoutes(app: FastifyInstance, ctx: Context): void {
         .header('Cache-Control', 'no-store')
         .header('X-Report-Id', rendered.id)
         .send(rendered.pdf);
+    },
+  );
+
+  app.post(
+    '/api/report/ai-analysis',
+    { preHandler: requireClient, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (maintenanceMessage()) return reply.code(503).send({ error: 'maintenance', message: maintenanceMessage() });
+      const settings = store.settings.get();
+      if (!settings.aiAnalysisEnabled) {
+        return reply.code(403).send({ error: 'ai_analysis_disabled' });
+      }
+      const caller = ctx.caller(request);
+      if (!entitlements(caller.tier).aiAnalysis) {
+        return reply.code(403).send({ error: 'account required', tier: caller.tier });
+      }
+      const report = parseReport(request, reply);
+      if (!report) return reply;
+      if (report.meta.adapter.transport === 'simulator') {
+        return reply.code(400).send({ error: 'demo_not_supported' });
+      }
+
+      try {
+        const analysis = await ctx.aiAnalyzer.analyze(report, report.meta.locale);
+        ctx.log(request, {
+          level: 'info',
+          type: 'report.ai_analyzed',
+          message: `AI analysis (${analysis.source}): ${describe(report, analysis.sohPct, analysis.verdict)}`,
+          data: {
+            source: analysis.source,
+            model: analysis.model,
+            zeroApiTokens: analysis.zeroApiTokens,
+            profile: report.meta.profileId,
+            transport: report.meta.adapter.transport,
+            verdict: analysis.verdict,
+          },
+          ...logFields(request),
+        });
+        return reply.code(200).header('Cache-Control', 'no-store').send({ analysis });
+      } catch (error) {
+        if (error instanceof AiAnalysisError) {
+          if (error.statusCode >= 500) {
+            request.log.warn({ code: error.code }, 'AI report analysis failed');
+          }
+          ctx.log(request, {
+            level: 'warn',
+            type: 'report.ai_failed',
+            message: `AI analysis failed (${error.code})`,
+            data: { code: error.code, profile: report.meta.profileId },
+            ...logFields(request),
+          });
+          return reply.code(error.statusCode).send({ error: error.code, message: error.message });
+        }
+        throw error;
+      }
     },
   );
 }

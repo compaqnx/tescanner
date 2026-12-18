@@ -7,7 +7,18 @@ import { getProfileInfo } from '../../shared/profiles';
 import type { ScanReport } from '../../shared/report';
 import { VISITOR_LOCKED } from '../../shared/tiers';
 import { checkVin } from '../../shared/vin';
-import { ApiError, createPassport, downloadReportPdf, saveScan, submitFeedback, type FeedbackCategory, type Passport, type SessionInfo } from '../api';
+import {
+  ApiError,
+  analyzeReportWithAi,
+  createPassport,
+  downloadReportPdf,
+  saveScan,
+  submitFeedback,
+  type AiReportAnalysis,
+  type FeedbackCategory,
+  type Passport,
+  type SessionInfo,
+} from '../api';
 import { PassportLink } from '../components/PassportLink';
 import { StickerShareModal } from '../components/StickerShareModal';
 import { usePreferences } from '../app/preferences';
@@ -318,6 +329,18 @@ export function ResultsPanel({
         </Banner>
       )}
 
+      {session.aiAnalysisEnabled !== false && (
+        <AiReportAnalysisSection
+          report={localized}
+          isDemo={isDemo}
+          canAnalyze={can.aiAnalysis}
+          sohPct={health.sohPct}
+          verdict={health.verdict}
+          dtcCount={report.dtcs.length}
+          onNavigate={onNavigate}
+        />
+      )}
+
       {/* Interactive section filter tabs */}
       <div className="flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1 overflow-x-auto" role="tablist">
         {(
@@ -545,6 +568,194 @@ export function ResultsPanel({
         }
       />
     </div>
+  );
+}
+
+function AiReportAnalysisSection({
+  report,
+  isDemo,
+  canAnalyze,
+  sohPct,
+  verdict,
+  dtcCount,
+  onNavigate,
+}: {
+  report: ScanReport;
+  isDemo: boolean;
+  canAnalyze: boolean;
+  sohPct: number | null;
+  verdict: Verdict;
+  dtcCount: number;
+  onNavigate(path: string): void;
+}) {
+  const { t, locale } = usePreferences();
+  const [analysis, setAnalysis] = useState<AiReportAnalysis | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const reportFingerprint = `${report.meta.scanId ?? ''}:${locale}:${sohPct ?? 'na'}:${report.vehicle.nominalCapacityKwh ?? ''}`;
+  useEffect(() => {
+    setAnalysis(null);
+    setAiError(null);
+  }, [reportFingerprint]);
+
+  const likelyPredefined = sohPct !== null && sohPct >= 99 && verdict !== 'check' && verdict !== 'unknown' && dtcCount === 0;
+
+  const run = async () => {
+    if (loading || isDemo || !canAnalyze) return;
+    setLoading(true);
+    setAiError(null);
+    try {
+      const result = await analyzeReportWithAi(report);
+      setAnalysis(result);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.code === 'ai_not_configured' || e.code === 'ai_auth_error') {
+          setAiError(t('results.ai.error.notConfigured'));
+        } else if (e.code === 'ai_rate_limited') {
+          setAiError(t('results.ai.error.rateLimited'));
+        } else if (e.code === 'ai_analysis_disabled') {
+          setAiError(t('results.ai.error.disabled'));
+        } else if (e.code === 'demo_not_supported') {
+          setAiError(t('results.ai.demoExcluded'));
+        } else {
+          setAiError(t('results.ai.error.generic', { message: e.code }));
+        }
+      } else {
+        setAiError(t('results.ai.error.generic', { message: e instanceof Error ? e.message : String(e) }));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const premiumTag = (
+    <span className="inline-flex items-center rounded-[4px] border border-[color-mix(in_srgb,var(--accent)_38%,transparent)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
+      {t('results.ai.premiumLabel')}
+    </span>
+  );
+
+  return (
+    <Card
+      title={t('results.ai.title')}
+      subtitle={t('results.ai.subtitle')}
+      icon="bolt"
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {premiumTag}
+          {!isDemo && canAnalyze && (
+            <button
+              type="button"
+              onClick={run}
+              disabled={loading}
+              className={`btn-base !min-h-[38px] !px-3.5 text-xs ${analysis ? 'btn-secondary' : 'btn-primary'}`}
+            >
+              <Icon name={analysis ? 'refresh' : 'bolt'} size={14} />
+              <span>
+                {loading
+                  ? t('results.ai.running')
+                  : analysis
+                    ? t('results.ai.rerunButton')
+                    : t('results.ai.runButton')}
+              </span>
+            </button>
+          )}
+        </div>
+      }
+    >
+      {isDemo ? (
+        <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[var(--text-3)]">
+          <Icon name="info" size={16} className="shrink-0" />
+          <span>{t('results.ai.demoExcluded')}</span>
+        </div>
+      ) : !canAnalyze ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[var(--text-2)] max-w-2xl">{t('results.ai.lockedPrompt')}</p>
+          <button type="button" className="btn-base btn-primary !min-h-[38px] text-xs" onClick={() => onNavigate('/account')}>
+            <Icon name="lock" size={14} />
+            <span>{t('tier.createAccount')}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {!analysis && !aiError && (
+            <p className="text-xs sm:text-sm text-[var(--text-2)]">
+              {likelyPredefined ? t('results.ai.predefinedHint') : t('results.ai.optimizedHint')}
+            </p>
+          )}
+
+          {aiError && (
+            <Banner kind="warn" icon="alert">
+              {aiError}
+            </Banner>
+          )}
+
+          {analysis && (
+            <div className="space-y-4">
+              <div className="surface-inset p-4 space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-base font-bold text-[var(--text)]">{analysis.headline}</h3>
+                  <span className="text-[11px] font-medium mono tabular-nums text-[var(--text-3)]">
+                    {t(`results.ai.source.${analysis.source}` as MessageKey)}
+                  </span>
+                </div>
+                <p className="text-sm text-[var(--text-2)] leading-relaxed">{analysis.summary}</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div className="surface-inset p-4 space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--good)]">
+                    {t('results.ai.strengths')}
+                  </div>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">
+                    {analysis.strengths.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <Icon name="check" size={14} className="mt-0.5 text-[var(--good)] shrink-0" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="surface-inset p-4 space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--watch)]">
+                    {t('results.ai.watchouts')}
+                  </div>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">
+                    {analysis.watchouts.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <Icon name="alert" size={14} className="mt-0.5 text-[var(--watch)] shrink-0" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="surface-inset p-4 space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                    {t('results.ai.recommendations')}
+                  </div>
+                  <ul className="space-y-1.5 text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">
+                    {analysis.recommendations.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <Icon name="arrowRight" size={14} className="mt-0.5 text-[var(--accent)] shrink-0" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[var(--border)] flex flex-wrap items-baseline justify-between gap-2 text-xs text-[var(--text-2)]">
+                <span>
+                  <strong className="text-[var(--text)]">{t('results.ai.resale')}:</strong> {analysis.resaleNote}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 

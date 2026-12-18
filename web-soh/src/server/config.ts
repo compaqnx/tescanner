@@ -204,6 +204,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       autoDetectVehicle: true,
       debugCanEnabled: false,
       manualEstimateEnabled: true,
+      aiAnalysisEnabled: true,
     },
   };
 }

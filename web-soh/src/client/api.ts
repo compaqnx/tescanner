@@ -1,4 +1,5 @@
 /** Calls to the report service. Same-origin only; cookies are HttpOnly. */
+import type { AiAnalysisSource, AiReportAnalysis } from '../shared/aiReport';
 import type { Branding } from '../shared/branding';
 import type { Verdict } from '../shared/health';
 import type { HistoryPoint } from '../shared/history';
@@ -11,6 +12,8 @@ import type {
 import type { ScanReport } from '../shared/report';
 import type { Order, PaymentMethod, Product, ShopCurrency, ShopPublicConfig } from '../shared/shop';
 import type { Entitlements, Tier } from '../shared/tiers';
+
+export type { AiAnalysisSource, AiReportAnalysis };
 
 export type Provider = 'google' | 'apple';
 
@@ -41,6 +44,7 @@ export interface SessionInfo {
   autoDetectVehicle?: boolean;
   debugCanEnabled?: boolean;
   manualEstimateEnabled?: boolean;
+  aiAnalysisEnabled?: boolean;
   visitorCountry?: string | null;
   shopConfig?: ShopPublicConfig | null;
   publicStats?: { finishedScans: number; topModels?: PublicModelStat[] } | null;
@@ -252,6 +256,12 @@ export async function downloadReportPdf(report: ScanReport): Promise<void> {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+/** Runs on-demand Premium AI report analysis (real OBD scans only; 99-100% SOH is pre-computed at 0 AI tokens). */
+export async function analyzeReportWithAi(report: ScanReport): Promise<AiReportAnalysis> {
+  const res = await call<{ analysis: AiReportAnalysis }>('POST', '/api/report/ai-analysis', report);
+  return res.analysis;
 }
 
 export type ClientEventType = 'scan.started' | 'scan.completed' | 'scan.failed' | 'scan.stopped' | 'connect.failed';

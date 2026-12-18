@@ -58,6 +58,8 @@ export const SettingsSchema = z.strictObject({
   debugCanEnabled: z.boolean().default(false),
   /** Allow users without an OBD adapter to estimate battery SOH from charging sessions & inputs. */
   manualEstimateEnabled: z.boolean().default(true),
+  /** Allow Premium AI report analysis on real OBD-II scans (Gemini lightweight model + 99-100% local verdict). */
+  aiAnalysisEnabled: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 export const SettingsPatchSchema = SettingsSchema.partial();

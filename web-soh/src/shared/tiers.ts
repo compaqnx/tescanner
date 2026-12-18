@@ -21,12 +21,14 @@ export interface Entitlements {
   passport: boolean;
   /** Per-cell voltages, module temperatures and the detailed tables. */
   detail: boolean;
+  /** Premium AI diagnostic interpretation for real OBD-II battery scans. */
+  aiAnalysis: boolean;
 }
 
 const ENTITLEMENTS: Record<Tier, Entitlements> = {
-  visitor: { pdf: false, store: false, history: false, passport: false, detail: false },
-  user: { pdf: true, store: true, history: true, passport: true, detail: true },
-  code: { pdf: true, store: true, history: false, passport: false, detail: true },
+  visitor: { pdf: false, store: false, history: false, passport: false, detail: false, aiAnalysis: false },
+  user: { pdf: true, store: true, history: true, passport: true, detail: true, aiAnalysis: true },
+  code: { pdf: true, store: true, history: false, passport: false, detail: true, aiAnalysis: true },
 };
 
 export function entitlements(tier: Tier): Entitlements {
@@ -34,4 +36,4 @@ export function entitlements(tier: Tier): Entitlements {
 }
 
 /** What a visitor is offered to unlock, in the order the UI should mention it. */
-export const VISITOR_LOCKED: Array<keyof Entitlements> = ['pdf', 'store', 'history', 'passport', 'detail'];
+export const VISITOR_LOCKED: Array<keyof Entitlements> = ['pdf', 'aiAnalysis', 'store', 'history', 'passport', 'detail'];

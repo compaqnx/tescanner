@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { adminAccount, clientEpoch } from './admin/account.js';
 import { ADMIN_COOKIE, issueToken, readToken, SESSION_COOKIE, USER_COOKIE } from './auth.js';
 import type { Tier } from '../shared/tiers.js';
+import { createReportAiAnalyzer, type ReportAiAnalyzer } from './ai/reportAnalysis.js';
 import type { Config } from './config.js';
 import type { AccessCode } from './store/codes.js';
 import type { EventInput } from './store/events.js';
@@ -68,9 +69,12 @@ export interface Context {
   log(request: FastifyRequest | null, event: EventInput): void;
   /** An absolute link to a page of this service: PUBLIC_URL, else the address the request came to. */
   publicLink(request: FastifyRequest | null, path: string): string;
+  /** Token-optimized EV battery AI report analyzer. */
+  aiAnalyzer: ReportAiAnalyzer;
 }
 
-export function createContext(config: Config, store: Store): Context {
+export function createContext(config: Config, store: Store, options: { aiAnalyzer?: ReportAiAnalyzer } = {}): Context {
+  const aiAnalyzer = options.aiAnalyzer ?? createReportAiAnalyzer();
   const secret = config.SESSION_SECRET;
   const cookieOptions = (maxAge: number, sameSite: CookieSameSite = 'strict') => ({
     httpOnly: true as const,
@@ -83,6 +87,7 @@ export function createContext(config: Config, store: Store): Context {
   const context: Context = {
     config,
     store,
+    aiAnalyzer,
     cookieOptions,
 
     clientSession(request) {

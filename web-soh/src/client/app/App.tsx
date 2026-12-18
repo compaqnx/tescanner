@@ -140,11 +140,12 @@ export function App() {
           authenticated: true,
           company: null,
           tier: 'code',
-          entitlements: { pdf: true, store: true, history: false, passport: false, detail: true },
+          entitlements: { pdf: true, store: true, history: false, passport: false, detail: true, aiAnalysis: true },
           accounts: { enabled: false, providers: [], canSendMail: false, passwordMinLength: 10 },
           user: null,
           code: null,
           shopEnabled: true,
+          aiAnalysisEnabled: true,
         }),
       );
   }, [setBranding, applyAutoLocale, applyShopConfig]);

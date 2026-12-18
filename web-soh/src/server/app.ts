@@ -21,6 +21,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { adminAccount } from './admin/account.js';
 import { registerAdminRoutes } from './admin/routes.js';
+import type { ReportAiAnalyzer } from './ai/reportAnalysis.js';
 import type { Config } from './config.js';
 import { createContext } from './context.js';
 import { registerAccountRoutes } from './routes/account.js';
@@ -34,7 +35,10 @@ const PERMISSIONS_POLICY =
   'bluetooth=(self), serial=(self), screen-wake-lock=(self), usb=(), camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()';
 const HOUR = 3_600_000;
 
-export async function buildApp(config: Config, options: { logger?: boolean; store?: Store } = {}): Promise<FastifyInstance> {
+export async function buildApp(
+  config: Config,
+  options: { logger?: boolean; store?: Store; aiAnalyzer?: ReportAiAnalyzer } = {},
+): Promise<FastifyInstance> {
   const base = {
     logger: options.logger === false ? false : { redact: ['req.headers.cookie', 'res.headers["set-cookie"]'] },
     trustProxy: config.TRUST_PROXY === 'true',
@@ -46,7 +50,7 @@ export async function buildApp(config: Config, options: { logger?: boolean; stor
   const store = options.store ?? Store.open(config.DATA_DIR, config.defaults);
   store.codes.seed(config.accessCodes);
   if (config.ADMIN_PASSWORD && !adminAccount.isConfigured(store)) await adminAccount.setPassword(store, config.ADMIN_PASSWORD);
-  const ctx = createContext(config, store);
+  const ctx = createContext(config, store, { aiAnalyzer: options.aiAnalyzer });
 
   // Retention: hourly clean-up of old reports and log entries.
   const purge = () => {
