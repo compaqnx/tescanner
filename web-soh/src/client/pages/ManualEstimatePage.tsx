@@ -35,6 +35,15 @@ import { Banner, Card, Icon, StatusText } from '../components/ui';
 
 const DRAFT_STORAGE_KEY = 'soh:manualDraft';
 
+type ManualWizardStep = 'vehicle' | 'sessions' | 'calibration' | 'result';
+const MANUAL_STEPS: readonly ManualWizardStep[] = ['vehicle', 'sessions', 'calibration', 'result'] as const;
+const STEP_LABEL_KEY: Record<ManualWizardStep, MessageKey> = {
+  vehicle: 'manual.step.1',
+  sessions: 'manual.step.2',
+  calibration: 'manual.step.3',
+  result: 'manual.step.4',
+};
+
 const VERDICT_COLOR: Record<Verdict, string> = {
   excellent: 'var(--good)',
   good: 'var(--good)',
@@ -207,7 +216,11 @@ export function ManualEstimatePage({
   const [tripConsumptionKwhPer100km, setTripConsumptionKwhPer100km] = useState<number | null>(null);
   const [tripSocUsedPct, setTripSocUsedPct] = useState<number | null>(null);
 
-  const [corOpen, setCorOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState<ManualWizardStep>(requestedEditId ? 'sessions' : 'vehicle');
+  const [vehicleExtrasOpen, setVehicleExtrasOpen] = useState(false);
+  const [sessionExtrasOpen, setSessionExtrasOpen] = useState<Record<string, boolean>>({});
+  const wizardTopRef = useRef<HTMLDivElement | null>(null);
+
   const [verifying, setVerifying] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<'saved' | 'updated' | null>(null);
@@ -227,6 +240,19 @@ export function ManualEstimatePage({
   const selectedProfile = profileId === 'custom' ? undefined : getProfileInfo(profileId);
   const trimCapacities = selectedProfile?.capacitiesKwh ?? [];
 
+  const goToWizardStep = useCallback((next: ManualWizardStep) => {
+    setWizardStep(next);
+    requestAnimationFrame(() => {
+      const el = wizardTopRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 76 || rect.top > window.innerHeight * 0.55) {
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      }
+    });
+  }, []);
+
   const applyInputObject = useCallback((inp: ManualEstimateInput, options?: { keepSessions?: boolean }) => {
     setProfileId(inp.vehicle.profileId || 'hyundai-kia');
     setCustomName(inp.vehicle.customName ?? '');
@@ -237,6 +263,9 @@ export function ManualEstimatePage({
     setVehicleAgeYears(inp.vehicle.vehicleAgeYears ?? null);
     setOdometerKm(inp.vehicle.odometerKm ?? null);
     setOriginalRatedRangeKm(inp.vehicle.originalRatedRangeKm ?? null);
+    if (inp.vehicle.vehicleAgeYears !== null || inp.vehicle.odometerKm !== null || inp.vehicle.originalRatedRangeKm !== null) {
+      setVehicleExtrasOpen(true);
+    }
     if (!options?.keepSessions && Array.isArray(inp.sessions) && inp.sessions.length > 0) {
       setSessions(inp.sessions.map((s) => ({ ...s, media: s.media ?? [] })));
     }
@@ -247,9 +276,6 @@ export function ManualEstimatePage({
       setTripDistanceKm(cor.tripDistanceKm ?? null);
       setTripConsumptionKwhPer100km(cor.tripConsumptionKwhPer100km ?? null);
       setTripSocUsedPct(cor.tripSocUsedPct ?? null);
-      if (cor.bmsDisplayedUsableKwh || cor.fullChargeRangeKm || cor.tripDistanceKm) {
-        setCorOpen(true);
-      }
     }
   }, []);
 
@@ -287,6 +313,7 @@ export function ManualEstimatePage({
         draftRestoredRef.current = true;
         vehicleTouchedRef.current = true;
         applyInputObject(parsed);
+        setWizardStep('sessions');
       }
     } catch {
       // ignore storage errors
@@ -525,6 +552,7 @@ export function ManualEstimatePage({
       ...SAMPLE_INPUT,
       sessions: canMultiSession ? SAMPLE_INPUT.sessions : SAMPLE_INPUT.sessions.slice(0, 1),
     });
+    goToWizardStep('result');
   };
 
   const resetAll = () => {
@@ -544,13 +572,15 @@ export function ManualEstimatePage({
     setVehicleAgeYears(null);
     setOdometerKm(null);
     setOriginalRatedRangeKm(null);
+    setVehicleExtrasOpen(false);
+    setSessionExtrasOpen({});
     setSessions([NEW_SESSION(1)]);
     setBmsDisplayedUsableKwh(null);
     setFullChargeRangeKm(null);
     setTripDistanceKm(null);
     setTripConsumptionKwhPer100km(null);
     setTripSocUsedPct(null);
-    setCorOpen(false);
+    goToWizardStep('vehicle');
     if (window.location.search) {
       window.history.replaceState(null, '', '/estimate');
     }
@@ -622,6 +652,37 @@ export function ManualEstimatePage({
 
   const visibleSessions = canMultiSession ? sessions : sessions.slice(0, 1);
   const sohText = result.estimatedSohPct === null ? '—' : `${formatNumber(locale, result.estimatedSohPct, 1)}%`;
+  const wizardIndex = MANUAL_STEPS.indexOf(wizardStep);
+  const progressPct = ((wizardIndex + 1) / MANUAL_STEPS.length) * 100;
+  const hasVehicleExtras = vehicleAgeYears !== null || odometerKm !== null || originalRatedRangeKm !== null;
+
+  const livePreviewStrip = result.estimatedSohPct !== null && wizardStep !== 'result' && (
+    <div className="surface-card bg-[var(--surface-2)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+        <span className="text-xs font-medium text-[var(--text-3)]">{t('manual.livePreviewLabel')}</span>
+        <span className="text-base font-extrabold mono tabular-nums" style={{ color: VERDICT_COLOR[result.verdict] }}>
+          {sohText} SOH
+        </span>
+        {result.marginPct !== null && (
+          <span className="text-xs text-[var(--text-2)] mono tabular-nums">±{formatNumber(locale, result.marginPct, 1)}%</span>
+        )}
+        <span className="text-xs text-[var(--text-3)] mono tabular-nums">
+          {t('manual.livePreviewSessions', {
+            valid: result.chargingSummary.validSessionCount,
+            total: result.chargingSummary.sessionCount,
+          })}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => goToWizardStep('result')}
+        className="btn-base btn-secondary !min-h-[38px] !px-3 text-xs shrink-0"
+      >
+        <span>{t('manual.step.4')}</span>
+        <Icon name="arrowRight" size={13} />
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -677,10 +738,66 @@ export function ManualEstimatePage({
         </Banner>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left/Main column: Inputs */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* 1. Vehicle Baseline */}
+      {/* Progressive Stepper + Progress Bar */}
+      <div ref={wizardTopRef} className="scroll-mt-20 space-y-3">
+        <div className="flex items-center justify-between gap-3 text-xs font-semibold">
+          <span className="text-[var(--text-2)]">
+            {t('manual.stepProgress', { current: wizardIndex + 1, total: MANUAL_STEPS.length })}
+            <span className="text-[var(--text-3)]"> · </span>
+            <span className="text-[var(--text)]">{t(STEP_LABEL_KEY[wizardStep])}</span>
+          </span>
+          <span className="mono tabular-nums text-[var(--accent)]">{Math.round(progressPct)}%</span>
+        </div>
+
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
+          <div
+            className="h-full bg-[var(--accent)] transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <nav aria-label={t('manual.title')}>
+          <ol className="grid grid-cols-4 gap-1.5 sm:gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1.5">
+            {MANUAL_STEPS.map((stepId, idx) => {
+              const active = idx === wizardIndex;
+              const done = idx < wizardIndex;
+              return (
+                <li key={stepId} className="min-w-0">
+                  <button
+                    type="button"
+                    aria-current={active ? 'step' : undefined}
+                    onClick={() => goToWizardStep(stepId)}
+                    className={`w-full min-h-[44px] flex items-center justify-center sm:justify-start gap-2 rounded-[6px] px-2 py-2 sm:px-3 text-xs sm:text-sm font-semibold transition-colors ${
+                      active
+                        ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] shadow-xs'
+                        : done
+                          ? 'text-[var(--good)] hover:bg-[var(--surface)]/70'
+                          : 'text-[var(--text-3)] hover:text-[var(--text-2)] hover:bg-[var(--surface)]/50'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-xs mono tabular-nums ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : done
+                            ? 'bg-[var(--good-soft)] text-[var(--good)]'
+                            : 'bg-[var(--surface)] text-[var(--text-3)] border border-[var(--border)]'
+                      }`}
+                    >
+                      {done ? <Icon name="check" size={13} /> : idx + 1}
+                    </span>
+                    <span className="truncate hidden sm:inline">{t(STEP_LABEL_KEY[stepId])}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      </div>
+
+      {/* STEP 1: Vehicle Baseline */}
+      {wizardStep === 'vehicle' && (
+        <div className="max-w-3xl mx-auto space-y-5">
           <Card title={t('manual.vehicleCard')} icon="car">
             <div className="space-y-4">
               {/* Saved Vehicle Suggestions for Logged-In Users */}
@@ -847,77 +964,111 @@ export function ManualEstimatePage({
               </div>
               <p className="text-xs text-[var(--text-3)]">{t('manual.originalKwhHint')}</p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-[var(--border)]">
-                <div className="space-y-1.5">
-                  <label htmlFor="manual-age" className="block text-xs font-medium text-[var(--text-2)]">
-                    {t('manual.ageYears')}
-                  </label>
-                  <input
-                    id="manual-age"
-                    type="number"
-                    min={0}
-                    max={35}
-                    step={0.5}
-                    placeholder="e.g. 3.5"
-                    className="input-control mono tabular-nums"
-                    value={vehicleAgeYears ?? ''}
-                    onChange={(e) => {
-                      vehicleTouchedRef.current = true;
-                      setServerResult(null);
-                      setSavedNotice(null);
-                      setVehicleAgeYears(numOrNull(e.target.value));
-                    }}
+              {/* Collapsible Optional Vehicle History */}
+              <div className="pt-2 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  aria-expanded={vehicleExtrasOpen || hasVehicleExtras}
+                  onClick={() => setVehicleExtrasOpen((v) => !v)}
+                  className="inline-flex min-h-[38px] items-center gap-2 text-xs font-semibold text-[var(--text-2)] hover:text-[var(--text)] transition-colors"
+                >
+                  <Icon
+                    name="chevronDown"
+                    size={14}
+                    className={`transition-transform duration-150 ${vehicleExtrasOpen || hasVehicleExtras ? 'rotate-180' : ''}`}
                   />
-                </div>
+                  <span>{t('manual.optionalVehicleDetails')}</span>
+                </button>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="manual-odo" className="block text-xs font-medium text-[var(--text-2)]">
-                    {t('manual.odometerKm')}
-                  </label>
-                  <input
-                    id="manual-odo"
-                    type="number"
-                    min={0}
-                    max={2000000}
-                    step={100}
-                    placeholder="e.g. 65000"
-                    className="input-control mono tabular-nums"
-                    value={odometerKm ?? ''}
-                    onChange={(e) => {
-                      vehicleTouchedRef.current = true;
-                      setServerResult(null);
-                      setSavedNotice(null);
-                      setOdometerKm(numOrNull(e.target.value));
-                    }}
-                  />
-                </div>
+                {(vehicleExtrasOpen || hasVehicleExtras) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3">
+                    <div className="space-y-1.5">
+                      <label htmlFor="manual-age" className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('manual.ageYears')}
+                      </label>
+                      <input
+                        id="manual-age"
+                        type="number"
+                        min={0}
+                        max={35}
+                        step={0.5}
+                        placeholder="e.g. 3.5"
+                        className="input-control mono tabular-nums"
+                        value={vehicleAgeYears ?? ''}
+                        onChange={(e) => {
+                          vehicleTouchedRef.current = true;
+                          setServerResult(null);
+                          setSavedNotice(null);
+                          setVehicleAgeYears(numOrNull(e.target.value));
+                        }}
+                      />
+                    </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="manual-rated-range" className="block text-xs font-medium text-[var(--text-2)]">
-                    {t('manual.ratedRangeKm')}
-                  </label>
-                  <input
-                    id="manual-rated-range"
-                    type="number"
-                    min={40}
-                    max={1500}
-                    step={1}
-                    placeholder="e.g. 484"
-                    className="input-control mono tabular-nums"
-                    value={originalRatedRangeKm ?? ''}
-                    onChange={(e) => {
-                      vehicleTouchedRef.current = true;
-                      setServerResult(null);
-                      setSavedNotice(null);
-                      setOriginalRatedRangeKm(numOrNull(e.target.value));
-                    }}
-                  />
-                </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="manual-odo" className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('manual.odometerKm')}
+                      </label>
+                      <input
+                        id="manual-odo"
+                        type="number"
+                        min={0}
+                        max={2000000}
+                        step={100}
+                        placeholder="e.g. 65000"
+                        className="input-control mono tabular-nums"
+                        value={odometerKm ?? ''}
+                        onChange={(e) => {
+                          vehicleTouchedRef.current = true;
+                          setServerResult(null);
+                          setSavedNotice(null);
+                          setOdometerKm(numOrNull(e.target.value));
+                        }}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="manual-rated-range" className="block text-xs font-medium text-[var(--text-2)]">
+                        {t('manual.ratedRangeKm')}
+                      </label>
+                      <input
+                        id="manual-rated-range"
+                        type="number"
+                        min={40}
+                        max={1500}
+                        step={1}
+                        placeholder="e.g. 484"
+                        className="input-control mono tabular-nums"
+                        value={originalRatedRangeKm ?? ''}
+                        onChange={(e) => {
+                          vehicleTouchedRef.current = true;
+                          setServerResult(null);
+                          setSavedNotice(null);
+                          setOriginalRatedRangeKm(numOrNull(e.target.value));
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </Card>
 
-          {/* 2. Charging Sessions */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => goToWizardStep('sessions')}
+              className="btn-base btn-primary !min-h-[46px] !px-6 w-full sm:w-auto"
+            >
+              <span>{t('manual.nextStep')}</span>
+              <Icon name="arrowRight" size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2: Charging Sessions */}
+      {wizardStep === 'sessions' && (
+        <div className="max-w-3xl mx-auto space-y-5">
           <Card
             title={t('manual.sessionsCard')}
             subtitle={t('manual.sessionsSubtitle')}
@@ -956,6 +1107,7 @@ export function ManualEstimatePage({
               {visibleSessions.map((sess, index) => {
                 const analysis = localResult.sessionResults[index];
                 const delta = sess.endSocPct - sess.startSocPct;
+                const extrasOpen = Boolean(sessionExtrasOpen[sess.id]);
                 return (
                   <div
                     key={sess.id}
@@ -972,7 +1124,7 @@ export function ManualEstimatePage({
                           placeholder={t('manual.sessionNamePlaceholder')}
                           value={sess.label ?? ''}
                           onChange={(e) => updateSession(sess.id, 'label', e.target.value)}
-                          className="input-control !min-h-[34px] !py-1 text-xs flex-1 min-w-[160px]"
+                          className="input-control !min-h-[36px] !py-1 text-xs flex-1 min-w-[160px]"
                         />
                       </div>
 
@@ -997,7 +1149,7 @@ export function ManualEstimatePage({
                         </label>
                         <select
                           id={`charger-${sess.id}`}
-                          className="input-control !min-h-[38px] !py-1.5 text-xs"
+                          className="input-control !min-h-[40px] !py-1.5 text-xs"
                           value={sess.chargerType}
                           onChange={(e) => updateSession(sess.id, 'chargerType', e.target.value as ChargerType)}
                         >
@@ -1015,7 +1167,7 @@ export function ManualEstimatePage({
                         </label>
                         <select
                           id={`source-${sess.id}`}
-                          className="input-control !min-h-[38px] !py-1.5 text-xs"
+                          className="input-control !min-h-[40px] !py-1.5 text-xs"
                           value={sess.energySource}
                           onChange={(e) => updateSession(sess.id, 'energySource', e.target.value as EnergySource)}
                         >
@@ -1039,7 +1191,7 @@ export function ManualEstimatePage({
                           min={0}
                           max={99}
                           step={1}
-                          className="input-control mono tabular-nums !min-h-[38px]"
+                          className="input-control mono tabular-nums !min-h-[42px]"
                           value={sess.startSocPct}
                           onChange={(e) => updateSession(sess.id, 'startSocPct', Number(e.target.value) || 0)}
                         />
@@ -1055,7 +1207,7 @@ export function ManualEstimatePage({
                           min={1}
                           max={100}
                           step={1}
-                          className="input-control mono tabular-nums !min-h-[38px]"
+                          className="input-control mono tabular-nums !min-h-[42px]"
                           value={sess.endSocPct}
                           onChange={(e) => updateSession(sess.id, 'endSocPct', Number(e.target.value) || 0)}
                         />
@@ -1071,88 +1223,12 @@ export function ManualEstimatePage({
                           min={0.2}
                           max={250}
                           step={0.1}
-                          className="input-control mono tabular-nums !min-h-[38px]"
+                          className="input-control mono tabular-nums !min-h-[42px]"
                           value={sess.energyKwh}
                           onChange={(e) => updateSession(sess.id, 'energyKwh', Number(e.target.value) || 0)}
                         />
                       </div>
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="space-y-1">
-                        <label htmlFor={`temp-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
-                          {t('manual.ambientTemp')}
-                        </label>
-                        <input
-                          id={`temp-${sess.id}`}
-                          type="number"
-                          min={-40}
-                          max={60}
-                          step={1}
-                          placeholder="18"
-                          className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={sess.ambientTempC ?? ''}
-                          onChange={(e) => updateSession(sess.id, 'ambientTempC', numOrNull(e.target.value))}
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`power-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
-                          {t('manual.powerKw')}
-                        </label>
-                        <input
-                          id={`power-${sess.id}`}
-                          type="number"
-                          min={0.5}
-                          max={500}
-                          step={0.1}
-                          placeholder="11"
-                          className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={sess.powerKw ?? ''}
-                          onChange={(e) => updateSession(sess.id, 'powerKw', numOrNull(e.target.value))}
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`dur-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
-                          {t('manual.durationMin')}
-                        </label>
-                        <input
-                          id={`dur-${sess.id}`}
-                          type="number"
-                          min={1}
-                          max={4320}
-                          step={1}
-                          placeholder="180"
-                          className="input-control mono tabular-nums !min-h-[36px] text-xs"
-                          value={sess.durationMin ?? ''}
-                          onChange={(e) => updateSession(sess.id, 'durationMin', numOrNull(e.target.value))}
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label htmlFor={`date-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
-                          {t('manual.date')}
-                        </label>
-                        <input
-                          id={`date-${sess.id}`}
-                          type="date"
-                          className="input-control mono !min-h-[36px] text-xs"
-                          value={sess.date ?? ''}
-                          onChange={(e) => updateSession(sess.id, 'date', e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-start gap-2.5 text-xs text-[var(--text-2)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-                        checked={Boolean(sess.climateOrPreconditioningOn)}
-                        onChange={(e) => updateSession(sess.id, 'climateOrPreconditioningOn', e.target.checked)}
-                      />
-                      <span>{t('manual.climateOn')}</span>
-                    </label>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs mono tabular-nums">
                       <span className={delta >= 5 ? 'text-[var(--good)] font-semibold' : 'text-[var(--bad)] font-semibold'}>
@@ -1165,6 +1241,103 @@ export function ManualEstimatePage({
                             net: formatNumber(locale, analysis.netEnergyKwh, 1),
                           })}
                         </span>
+                      )}
+                    </div>
+
+                    {/* Collapsible optional thermal / power / timing conditions */}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        aria-expanded={extrasOpen}
+                        onClick={() => setSessionExtrasOpen((prev) => ({ ...prev, [sess.id]: !prev[sess.id] }))}
+                        className="inline-flex min-h-[36px] items-center gap-2 text-xs font-semibold text-[var(--text-2)] hover:text-[var(--text)] transition-colors"
+                      >
+                        <Icon
+                          name="chevronDown"
+                          size={14}
+                          className={`transition-transform duration-150 ${extrasOpen ? 'rotate-180' : ''}`}
+                        />
+                        <span>{t('manual.optionalConditions')}</span>
+                      </button>
+
+                      {extrasOpen && (
+                        <div className="space-y-3 pt-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div className="space-y-1">
+                              <label htmlFor={`temp-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                                {t('manual.ambientTemp')}
+                              </label>
+                              <input
+                                id={`temp-${sess.id}`}
+                                type="number"
+                                min={-40}
+                                max={60}
+                                step={1}
+                                placeholder="18"
+                                className="input-control mono tabular-nums !min-h-[38px] text-xs"
+                                value={sess.ambientTempC ?? ''}
+                                onChange={(e) => updateSession(sess.id, 'ambientTempC', numOrNull(e.target.value))}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label htmlFor={`power-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                                {t('manual.powerKw')}
+                              </label>
+                              <input
+                                id={`power-${sess.id}`}
+                                type="number"
+                                min={0.5}
+                                max={500}
+                                step={0.1}
+                                placeholder="11"
+                                className="input-control mono tabular-nums !min-h-[38px] text-xs"
+                                value={sess.powerKw ?? ''}
+                                onChange={(e) => updateSession(sess.id, 'powerKw', numOrNull(e.target.value))}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label htmlFor={`dur-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                                {t('manual.durationMin')}
+                              </label>
+                              <input
+                                id={`dur-${sess.id}`}
+                                type="number"
+                                min={1}
+                                max={4320}
+                                step={1}
+                                placeholder="180"
+                                className="input-control mono tabular-nums !min-h-[38px] text-xs"
+                                value={sess.durationMin ?? ''}
+                                onChange={(e) => updateSession(sess.id, 'durationMin', numOrNull(e.target.value))}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label htmlFor={`date-${sess.id}`} className="block text-[11px] font-medium text-[var(--text-3)]">
+                                {t('manual.date')}
+                              </label>
+                              <input
+                                id={`date-${sess.id}`}
+                                type="date"
+                                className="input-control mono !min-h-[38px] text-xs"
+                                value={sess.date ?? ''}
+                                onChange={(e) => updateSession(sess.id, 'date', e.target.value)}
+                              />
+                            </div>
+                          </div>
+
+                          <label className="flex items-start gap-2.5 text-xs text-[var(--text-2)] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                              checked={Boolean(sess.climateOrPreconditioningOn)}
+                              onChange={(e) => updateSession(sess.id, 'climateOrPreconditioningOn', e.target.checked)}
+                            />
+                            <span>{t('manual.climateOn')}</span>
+                          </label>
+                        </div>
                       )}
                     </div>
 
@@ -1181,24 +1354,41 @@ export function ManualEstimatePage({
             </div>
           </Card>
 
-          {/* 3. Optional Corroboration Cross-Checks */}
-          <Card
-            title={t('manual.corroborationCard')}
-            subtitle={t('manual.corroborationHint')}
-            icon="chart"
-            collapsed={!corOpen}
-            actions={
+          {livePreviewStrip}
+
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => goToWizardStep('vehicle')}
+              className="btn-base btn-secondary !min-h-[44px] w-full sm:w-auto"
+            >
+              {t('manual.prevStep')}
+            </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
-                aria-expanded={corOpen}
-                onClick={() => setCorOpen((v) => !v)}
-                className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)]"
+                onClick={() => goToWizardStep('result')}
+                className="btn-base btn-secondary !min-h-[44px]"
               >
-                <span>{t(corOpen ? 'common.hide' : 'common.show')}</span>
-                <Icon name="chevronDown" size={14} className={`transition-transform duration-150 ${corOpen ? 'rotate-180' : ''}`} />
+                <span>{t('manual.skipToResult')}</span>
               </button>
-            }
-          >
+              <button
+                type="button"
+                onClick={() => goToWizardStep('calibration')}
+                className="btn-base btn-primary !min-h-[46px] !px-6"
+              >
+                <span>{t('manual.nextStep')}</span>
+                <Icon name="arrowRight" size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 3: Optional Corroboration Cross-Checks */}
+      {wizardStep === 'calibration' && (
+        <div className="max-w-3xl mx-auto space-y-5">
+          <Card title={t('manual.corroborationCard')} subtitle={t('manual.corroborationHint')} icon="chart">
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -1311,375 +1501,410 @@ export function ManualEstimatePage({
             </div>
           </Card>
 
-          {/* Save / Verify Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={saveToAccount}
-                disabled={saving}
-                className="btn-base btn-primary !min-h-[44px] w-full sm:w-auto"
-              >
-                <Icon name={user ? 'shield' : 'lock'} size={16} />
-                <span>
-                  {user
-                    ? saving
-                      ? t('manual.saving')
-                      : editingId
-                        ? t('manual.updateBtn')
-                        : t('manual.saveBtn')
-                    : t('manual.auth.signInBtn')}
-                </span>
-              </button>
+          {livePreviewStrip}
 
-              {user && (
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => goToWizardStep('sessions')}
+              className="btn-base btn-secondary !min-h-[44px] w-full sm:w-auto"
+            >
+              {t('manual.prevStep')}
+            </button>
+            <button
+              type="button"
+              onClick={() => goToWizardStep('result')}
+              className="btn-base btn-primary !min-h-[46px] !px-6 w-full sm:w-auto"
+            >
+              <span>{t('manual.viewResult')}</span>
+              <Icon name="arrowRight" size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 4: Full Result, Analytics & Account Save */}
+      {wizardStep === 'result' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Primary Result & Save Actions */}
+          <div className="lg:col-span-6 space-y-5">
+            <Card title={t('manual.result.title')} icon="battery">
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row items-center gap-5">
+                  <Gauge value={result.estimatedSohPct} label="SOH" color={VERDICT_COLOR[result.verdict]} text={sohText} />
+
+                  <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
+                    <div className="text-xs font-medium text-[var(--text-3)] truncate">{result.vehicleLabel}</div>
+                    <div className="text-2xl font-extrabold" style={{ color: VERDICT_COLOR[result.verdict] }}>
+                      {t(`verdict.${result.verdict}` as MessageKey)}
+                    </div>
+                    {result.estimatedSohPct !== null ? (
+                      <>
+                        <div className="text-xs font-medium text-[var(--text-2)] mono tabular-nums">
+                          {t('manual.result.confidenceRange', {
+                            low: formatNumber(locale, result.confidenceLowPct!, 1),
+                            high: formatNumber(locale, result.confidenceHighPct!, 1),
+                            margin: formatNumber(locale, result.marginPct!, 1),
+                          })}
+                        </div>
+                        <div>
+                          <StatusText
+                            tone={
+                              result.confidenceLevel === 'high'
+                                ? 'good'
+                                : result.confidenceLevel === 'moderate'
+                                  ? 'info'
+                                  : 'watch'
+                            }
+                          >
+                            {t('manual.result.confidenceBadge', {
+                              level: t(`manual.result.conf.${result.confidenceLevel}` as MessageKey),
+                              score: result.confidenceScore,
+                            })}
+                          </StatusText>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-[var(--text-2)] leading-relaxed">{t('manual.result.awaiting')}</p>
+                    )}
+                  </div>
+                </div>
+
+                {result.estimatedSohPct !== null && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border)]">
+                    <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
+                      <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.usableNow')}</div>
+                      <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
+                        {formatNumber(locale, result.estimatedUsableKwh!, 1)} kWh
+                      </div>
+                      <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
+                        / {formatNumber(locale, result.originalUsableKwh, 1)} kWh
+                      </div>
+                    </div>
+
+                    <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
+                      <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.capacityFade')}</div>
+                      <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
+                        -{formatNumber(locale, result.capacityLossKwh!, 1)} kWh
+                      </div>
+                      <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
+                        -{formatNumber(locale, result.capacityLossPct!, 1)}%
+                      </div>
+                    </div>
+
+                    <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
+                      <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.warrantyBuffer')}</div>
+                      <div
+                        className={`text-base font-bold mono tabular-nums ${
+                          (result.warrantyHeadroomPct ?? 0) >= 0 ? 'text-[var(--good)]' : 'text-[var(--bad)]'
+                        }`}
+                      >
+                        {(result.warrantyHeadroomPct ?? 0) >= 0
+                          ? `+${formatNumber(locale, result.warrantyHeadroomPct!, 1)}%`
+                          : t('manual.result.warrantyBelow')}
+                      </div>
+                    </div>
+
+                    <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
+                      <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.estRange')}</div>
+                      <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
+                        ~{result.estimatedRealRangeKm} km
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {result.chargingSummary.sessionCount > 0 && (
+                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs space-y-1">
+                    <div className="font-semibold text-[var(--text)]">{t('manual.result.chargingMix')}</div>
+                    <div className="text-[var(--text-2)] mono tabular-nums">
+                      {t('manual.result.totalDelivered', {
+                        gross: formatNumber(locale, result.chargingSummary.totalGrossEnergyKwh, 1),
+                        net: formatNumber(locale, result.chargingSummary.totalNetEnergyKwh, 1),
+                      })}
+                    </div>
+                    {result.chargingSummary.avgEfficiencyPct !== null && (
+                      <div className="text-[var(--text-3)] mono tabular-nums">
+                        {t('manual.result.avgEff', {
+                          eff: formatNumber(locale, result.chargingSummary.avgEfficiencyPct, 1),
+                          dc: formatNumber(locale, result.chargingSummary.dcSharePct ?? 0, 0),
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {result.warnings.length > 0 && (
+                  <div className="space-y-2">
+                    {result.warnings.map((code) => (
+                      <Banner key={code} kind="warn" icon="alert" className="!py-2.5 !px-3 text-xs">
+                        {t(`manual.warn.${code}` as MessageKey)}
+                      </Banner>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            {/* Save / Verify Actions */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={saveToAccount}
+                    disabled={saving}
+                    className="btn-base btn-primary !min-h-[44px] w-full sm:w-auto"
+                  >
+                    <Icon name={user ? 'shield' : 'lock'} size={16} />
+                    <span>
+                      {user
+                        ? saving
+                          ? t('manual.saving')
+                          : editingId
+                            ? t('manual.updateBtn')
+                            : t('manual.saveBtn')
+                        : t('manual.auth.signInBtn')}
+                    </span>
+                  </button>
+
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={verifyOnServer}
+                      disabled={verifying}
+                      className="btn-base btn-secondary !min-h-[44px] text-xs"
+                    >
+                      <Icon name="check" size={14} />
+                      <span>{verifying ? t('manual.verifying') : t('manual.verifyBtn')}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={copySummary} className="btn-base btn-secondary !min-h-[40px] !text-xs">
+                    <Icon name="copy" size={14} />
+                    <span>{copiedNotice ? t('manual.copiedSummary') : t('manual.copySummary')}</span>
+                  </button>
+                  <button type="button" onClick={() => window.print()} className="btn-base btn-secondary !min-h-[40px] !text-xs">
+                    <Icon name="download" size={14} />
+                    <span>{t('manual.printSummary')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {savedNotice && (
+                <Banner kind="info" icon="check">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{t(savedNotice === 'updated' ? 'manual.updatedOk' : 'manual.savedOk')}</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAccount('cars')}
+                      className="font-semibold text-[var(--accent)] hover:underline underline-offset-2 text-xs"
+                    >
+                      {t('manual.viewAccount')} →
+                    </button>
+                  </div>
+                </Banner>
+              )}
+              {serverResult && !savedNotice && (
+                <Banner kind="info" icon="check">
+                  {t('manual.verifiedOk')}
+                </Banner>
+              )}
+              {serverError && (
+                <Banner kind="bad" icon="alert">
+                  {serverError}
+                </Banner>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={verifyOnServer}
-                  disabled={verifying}
-                  className="btn-base btn-secondary !min-h-[44px] text-xs"
+                  onClick={() => goToWizardStep('sessions')}
+                  className="btn-base btn-secondary !min-h-[42px] text-xs"
                 >
-                  <Icon name="check" size={14} />
-                  <span>{verifying ? t('manual.verifying') : t('manual.verifyBtn')}</span>
+                  {t('manual.editInputs')}
                 </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={copySummary} className="btn-base btn-secondary !min-h-[40px] !text-xs">
-                <Icon name="copy" size={14} />
-                <span>{copiedNotice ? t('manual.copiedSummary') : t('manual.copySummary')}</span>
-              </button>
-              <button type="button" onClick={() => window.print()} className="btn-base btn-secondary !min-h-[40px] !text-xs">
-                <Icon name="download" size={14} />
-                <span>{t('manual.printSummary')}</span>
-              </button>
+              </div>
             </div>
           </div>
 
-          {savedNotice && (
-            <Banner kind="info" icon="check">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>{t(savedNotice === 'updated' ? 'manual.updatedOk' : 'manual.savedOk')}</span>
-                <button
-                  type="button"
-                  onClick={() => onOpenAccount('cars')}
-                  className="font-semibold text-[var(--accent)] hover:underline underline-offset-2 text-xs"
-                >
-                  {t('manual.viewAccount')} →
-                </button>
-              </div>
-            </Banner>
-          )}
-          {serverResult && !savedNotice && (
-            <Banner kind="info" icon="check">
-              {t('manual.verifiedOk')}
-            </Banner>
-          )}
-          {serverError && (
-            <Banner kind="bad" icon="alert">
-              {serverError}
-            </Banner>
-          )}
-        </div>
-
-        {/* Right/Summary Column: Results & Analytics */}
-        <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
-          <Card title={t('manual.result.title')} icon="battery">
-            <div className="space-y-5">
-              <div className="flex flex-col sm:flex-row items-center gap-5">
-                <Gauge value={result.estimatedSohPct} label="SOH" color={VERDICT_COLOR[result.verdict]} text={sohText} />
-
-                <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
-                  <div className="text-xs font-medium text-[var(--text-3)] truncate">{result.vehicleLabel}</div>
-                  <div className="text-2xl font-extrabold" style={{ color: VERDICT_COLOR[result.verdict] }}>
-                    {t(`verdict.${result.verdict}` as MessageKey)}
-                  </div>
-                  {result.estimatedSohPct !== null ? (
-                    <>
-                      <div className="text-xs font-medium text-[var(--text-2)] mono tabular-nums">
-                        {t('manual.result.confidenceRange', {
-                          low: formatNumber(locale, result.confidenceLowPct!, 1),
-                          high: formatNumber(locale, result.confidenceHighPct!, 1),
-                          margin: formatNumber(locale, result.marginPct!, 1),
-                        })}
-                      </div>
-                      <div>
-                        <StatusText
-                          tone={
-                            result.confidenceLevel === 'high'
-                              ? 'good'
-                              : result.confidenceLevel === 'moderate'
-                                ? 'info'
-                                : 'watch'
-                          }
-                        >
-                          {t('manual.result.confidenceBadge', {
-                            level: t(`manual.result.conf.${result.confidenceLevel}` as MessageKey),
-                            score: result.confidenceScore,
+          {/* Analytics Breakdown & Guidance */}
+          <div className="lg:col-span-6 space-y-5">
+            {result.signalsBreakdown.length > 0 && (
+              <Card title={t('manual.result.signalsTitle')} icon="list">
+                <div className="divide-y divide-[var(--border)]">
+                  {result.signalsBreakdown.map((sig) => (
+                    <div key={sig.id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--text)]">{t(`manual.result.signal.${sig.id}` as MessageKey)}</div>
+                        <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
+                          {t('manual.result.signalWeight', {
+                            w: formatNumber(locale, sig.weightPct, 0),
+                            sigma: formatNumber(locale, sig.sigmaPct, 1),
                           })}
-                        </StatusText>
+                        </div>
                       </div>
-                    </>
-                  ) : (
-                    <p className="text-xs text-[var(--text-2)] leading-relaxed">{t('manual.result.awaiting')}</p>
-                  )}
-                </div>
-              </div>
-
-              {result.estimatedSohPct !== null && (
-                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border)]">
-                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
-                    <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.usableNow')}</div>
-                    <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
-                      {formatNumber(locale, result.estimatedUsableKwh!, 1)} kWh
+                      <div className="mono tabular-nums text-sm font-bold text-[var(--text)] shrink-0">
+                        {formatNumber(locale, sig.sohPct, 1)}%
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
-                      / {formatNumber(locale, result.originalUsableKwh, 1)} kWh
-                    </div>
-                  </div>
-
-                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
-                    <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.capacityFade')}</div>
-                    <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
-                      -{formatNumber(locale, result.capacityLossKwh!, 1)} kWh
-                    </div>
-                    <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
-                      -{formatNumber(locale, result.capacityLossPct!, 1)}%
-                    </div>
-                  </div>
-
-                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
-                    <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.warrantyBuffer')}</div>
-                    <div
-                      className={`text-base font-bold mono tabular-nums ${
-                        (result.warrantyHeadroomPct ?? 0) >= 0 ? 'text-[var(--good)]' : 'text-[var(--bad)]'
-                      }`}
-                    >
-                      {(result.warrantyHeadroomPct ?? 0) >= 0
-                        ? `+${formatNumber(locale, result.warrantyHeadroomPct!, 1)}%`
-                        : t('manual.result.warrantyBelow')}
-                    </div>
-                  </div>
-
-                  <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-3 space-y-1">
-                    <div className="text-[11px] font-medium text-[var(--text-3)]">{t('manual.result.estRange')}</div>
-                    <div className="text-base font-bold text-[var(--text)] mono tabular-nums">
-                      ~{result.estimatedRealRangeKm} km
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {result.chargingSummary.sessionCount > 0 && (
-                <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-xs space-y-1">
-                  <div className="font-semibold text-[var(--text)]">{t('manual.result.chargingMix')}</div>
-                  <div className="text-[var(--text-2)] mono tabular-nums">
-                    {t('manual.result.totalDelivered', {
-                      gross: formatNumber(locale, result.chargingSummary.totalGrossEnergyKwh, 1),
-                      net: formatNumber(locale, result.chargingSummary.totalNetEnergyKwh, 1),
-                    })}
-                  </div>
-                  {result.chargingSummary.avgEfficiencyPct !== null && (
-                    <div className="text-[var(--text-3)] mono tabular-nums">
-                      {t('manual.result.avgEff', {
-                        eff: formatNumber(locale, result.chargingSummary.avgEfficiencyPct, 1),
-                        dc: formatNumber(locale, result.chargingSummary.dcSharePct ?? 0, 0),
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {result.warnings.length > 0 && (
-                <div className="space-y-2">
-                  {result.warnings.map((code) => (
-                    <Banner key={code} kind="warn" icon="alert" className="!py-2.5 !px-3 text-xs">
-                      {t(`manual.warn.${code}` as MessageKey)}
-                    </Banner>
                   ))}
                 </div>
-              )}
-            </div>
-          </Card>
+              </Card>
+            )}
 
-          {/* Signals Breakdown */}
-          {result.signalsBreakdown.length > 0 && (
-            <Card title={t('manual.result.signalsTitle')} icon="list">
-              <div className="divide-y divide-[var(--border)]">
-                {result.signalsBreakdown.map((sig) => (
-                  <div key={sig.id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[var(--text)]">{t(`manual.result.signal.${sig.id}` as MessageKey)}</div>
-                      <div className="text-[11px] text-[var(--text-3)] mono tabular-nums">
-                        {t('manual.result.signalWeight', {
-                          w: formatNumber(locale, sig.weightPct, 0),
-                          sigma: formatNumber(locale, sig.sigmaPct, 1),
-                        })}
-                      </div>
-                    </div>
-                    <div className="mono tabular-nums text-sm font-bold text-[var(--text)] shrink-0">
-                      {formatNumber(locale, sig.sohPct, 1)}%
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          {/* Age & Mileage Fleet Benchmark */}
-          {result.benchmark && (
-            <Card title={t('manual.result.benchmarkTitle')} icon="chart">
-              <div className="space-y-3 text-xs">
-                <div className="text-[var(--text-2)] mono tabular-nums">
-                  {t('manual.result.benchmarkExpected', {
-                    min: formatNumber(locale, result.benchmark.expectedMinPct, 1),
-                    max: formatNumber(locale, result.benchmark.expectedMaxPct, 1),
-                    mid: formatNumber(locale, result.benchmark.expectedMidPct, 1),
-                  })}
-                </div>
-                <div>
-                  <StatusText
-                    tone={
-                      result.benchmark.standing === 'above_average'
-                        ? 'good'
-                        : result.benchmark.standing === 'typical'
-                          ? 'info'
-                          : result.benchmark.standing === 'below_average'
-                            ? 'watch'
-                            : 'unknown'
-                    }
-                  >
-                    {t(`manual.result.benchmarkStanding.${result.benchmark.standing}` as MessageKey, {
-                      delta:
-                        result.benchmark.deltaFromExpectedPct !== null
-                          ? `${result.benchmark.deltaFromExpectedPct >= 0 ? '+' : ''}${formatNumber(locale, result.benchmark.deltaFromExpectedPct, 1)}`
-                          : '0',
+            {result.benchmark && (
+              <Card title={t('manual.result.benchmarkTitle')} icon="chart">
+                <div className="space-y-3 text-xs">
+                  <div className="text-[var(--text-2)] mono tabular-nums">
+                    {t('manual.result.benchmarkExpected', {
+                      min: formatNumber(locale, result.benchmark.expectedMinPct, 1),
+                      max: formatNumber(locale, result.benchmark.expectedMaxPct, 1),
+                      mid: formatNumber(locale, result.benchmark.expectedMidPct, 1),
                     })}
-                  </StatusText>
-                </div>
+                  </div>
+                  <div>
+                    <StatusText
+                      tone={
+                        result.benchmark.standing === 'above_average'
+                          ? 'good'
+                          : result.benchmark.standing === 'typical'
+                            ? 'info'
+                            : result.benchmark.standing === 'below_average'
+                              ? 'watch'
+                              : 'unknown'
+                      }
+                    >
+                      {t(`manual.result.benchmarkStanding.${result.benchmark.standing}` as MessageKey, {
+                        delta:
+                          result.benchmark.deltaFromExpectedPct !== null
+                            ? `${result.benchmark.deltaFromExpectedPct >= 0 ? '+' : ''}${formatNumber(locale, result.benchmark.deltaFromExpectedPct, 1)}`
+                            : '0',
+                      })}
+                    </StatusText>
+                  </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)]">
-                  {result.benchmark.estimatedLifetimeCycles !== null && (
-                    <div>
-                      <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.lifetimeCycles')}</div>
-                      <div className="font-bold text-[var(--text)] mono tabular-nums">
-                        ~{result.benchmark.estimatedLifetimeCycles}
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)]">
+                    {result.benchmark.estimatedLifetimeCycles !== null && (
+                      <div>
+                        <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.lifetimeCycles')}</div>
+                        <div className="font-bold text-[var(--text)] mono tabular-nums">
+                          ~{result.benchmark.estimatedLifetimeCycles}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {result.benchmark.annualFadeRatePct !== null && (
-                    <div>
-                      <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.annualFade')}</div>
-                      <div className="font-bold text-[var(--text)] mono tabular-nums">
-                        {formatNumber(locale, result.benchmark.annualFadeRatePct, 1)}%/yr
+                    )}
+                    {result.benchmark.annualFadeRatePct !== null && (
+                      <div>
+                        <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.annualFade')}</div>
+                        <div className="font-bold text-[var(--text)] mono tabular-nums">
+                          {formatNumber(locale, result.benchmark.annualFadeRatePct, 1)}%/yr
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {result.benchmark.estimatedYearsToWarrantyFloor !== null && (
-                    <div>
-                      <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.yearsToFloor')}</div>
-                      <div className="font-bold text-[var(--text)] mono tabular-nums">
-                        ~{formatNumber(locale, result.benchmark.estimatedYearsToWarrantyFloor, 1)} yr
+                    )}
+                    {result.benchmark.estimatedYearsToWarrantyFloor !== null && (
+                      <div>
+                        <div className="text-[11px] text-[var(--text-3)]">{t('manual.result.yearsToFloor')}</div>
+                        <div className="font-bold text-[var(--text)] mono tabular-nums">
+                          ~{formatNumber(locale, result.benchmark.estimatedYearsToWarrantyFloor, 1)} yr
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
-            </Card>
-          )}
+              </Card>
+            )}
 
-          {/* Per-Session Breakdown Table */}
-          {result.sessionResults.length > 0 && (
-            <Card title={t('manual.result.sessionsTable')} icon="bolt">
-              <div className="overflow-x-auto -mx-2 px-2">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] text-[11px] text-[var(--text-3)]">
-                      <th className="py-2 pr-2 font-medium">{t('manual.result.colSession')}</th>
-                      <th className="py-2 px-2 font-medium">{t('manual.result.colDelta')}</th>
-                      <th className="py-2 px-2 font-medium">{t('manual.result.colEnergy')}</th>
-                      <th className="py-2 px-2 font-medium">{t('manual.result.colImplied')}</th>
-                      <th className="py-2 pl-2 font-medium text-right">{t('manual.result.colWeight')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)] mono tabular-nums">
-                    {result.sessionResults.map((row) => (
-                      <tr key={row.id} className={!row.valid ? 'opacity-60' : row.isOutlier ? 'bg-[var(--watch-soft)]' : ''}>
-                        <td className="py-2.5 pr-2 font-sans">
-                          <div className="font-semibold text-[var(--text)] truncate max-w-[120px]">{row.label}</div>
-                          {row.isOutlier && (
-                            <div className="text-[10px] font-medium text-[var(--watch)]">{t('manual.result.outlierTag')}</div>
-                          )}
-                          {row.invalidReason === 'min_soc_delta' && (
-                            <div className="text-[10px] text-[var(--bad)]">{t('manual.result.invalidDelta')}</div>
-                          )}
-                          {row.invalidReason === 'implausible_capacity' && (
-                            <div className="text-[10px] text-[var(--bad)]">{t('manual.result.invalidCap')}</div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2 text-[var(--text)]">+{row.deltaSocPct}%</td>
-                        <td className="py-2.5 px-2 text-[var(--text-2)]">
-                          {row.grossEnergyKwh} → {row.netEnergyKwh}
-                        </td>
-                        <td className="py-2.5 px-2 font-semibold text-[var(--text)]">
-                          {row.impliedSohPct !== null ? `${row.impliedSohPct}% (${row.impliedCapacityKwh} kWh)` : '—'}
-                        </td>
-                        <td className="py-2.5 pl-2 text-right text-[var(--text-2)]">
-                          {row.valid ? `${row.normalizedSharePct}%` : '0%'}
-                        </td>
+            {result.sessionResults.length > 0 && (
+              <Card title={t('manual.result.sessionsTable')} icon="bolt">
+                <div className="overflow-x-auto -mx-2 px-2">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] text-[11px] text-[var(--text-3)]">
+                        <th className="py-2 pr-2 font-medium">{t('manual.result.colSession')}</th>
+                        <th className="py-2 px-2 font-medium">{t('manual.result.colDelta')}</th>
+                        <th className="py-2 px-2 font-medium">{t('manual.result.colEnergy')}</th>
+                        <th className="py-2 px-2 font-medium">{t('manual.result.colImplied')}</th>
+                        <th className="py-2 pl-2 font-medium text-right">{t('manual.result.colWeight')}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)] mono tabular-nums">
+                      {result.sessionResults.map((row) => (
+                        <tr key={row.id} className={!row.valid ? 'opacity-60' : row.isOutlier ? 'bg-[var(--watch-soft)]' : ''}>
+                          <td className="py-2.5 pr-2 font-sans">
+                            <div className="font-semibold text-[var(--text)] truncate max-w-[120px]">{row.label}</div>
+                            {row.isOutlier && (
+                              <div className="text-[10px] font-medium text-[var(--watch)]">{t('manual.result.outlierTag')}</div>
+                            )}
+                            {row.invalidReason === 'min_soc_delta' && (
+                              <div className="text-[10px] text-[var(--bad)]">{t('manual.result.invalidDelta')}</div>
+                            )}
+                            {row.invalidReason === 'implausible_capacity' && (
+                              <div className="text-[10px] text-[var(--bad)]">{t('manual.result.invalidCap')}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-[var(--text)]">+{row.deltaSocPct}%</td>
+                          <td className="py-2.5 px-2 text-[var(--text-2)]">
+                            {row.grossEnergyKwh} → {row.netEnergyKwh}
+                          </td>
+                          <td className="py-2.5 px-2 font-semibold text-[var(--text)]">
+                            {row.impliedSohPct !== null ? `${row.impliedSohPct}% (${row.impliedCapacityKwh} kWh)` : '—'}
+                          </td>
+                          <td className="py-2.5 pl-2 text-right text-[var(--text-2)]">
+                            {row.valid ? `${row.normalizedSharePct}%` : '0%'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
 
-          {/* Confidence Improvement Tips */}
-          {result.confidenceTips.length > 0 && (
-            <Card title={t('manual.result.tipsTitle')} icon="info">
-              <ul className="space-y-2 text-xs text-[var(--text-2)] leading-relaxed">
-                {result.confidenceTips.map((tip) => (
-                  <li key={tip} className="flex items-start gap-2">
-                    <span className="text-[var(--accent)] mt-0.5 shrink-0">
-                      <Icon name="check" size={13} />
-                    </span>
-                    <span>{t(`manual.tip.${tip}` as MessageKey)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+            {result.confidenceTips.length > 0 && (
+              <Card title={t('manual.result.tipsTitle')} icon="info">
+                <ul className="space-y-2 text-xs text-[var(--text-2)] leading-relaxed">
+                  {result.confidenceTips.map((tip) => (
+                    <li key={tip} className="flex items-start gap-2">
+                      <span className="text-[var(--accent)] mt-0.5 shrink-0">
+                        <Icon name="check" size={13} />
+                      </span>
+                      <span>{t(`manual.tip.${tip}` as MessageKey)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
 
-          {/* OBD-II Upsell / Next Level Diagnostics */}
-          <Card className="bg-[var(--surface-2)]">
-            <div className="space-y-3">
-              <div className="flex items-start gap-3">
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <Icon name="bluetooth" size={18} />
-                </span>
-                <div className="space-y-1 min-w-0">
-                  <h3 className="text-sm font-bold text-[var(--text)]">{t('manual.result.obdUpsellTitle')}</h3>
-                  <p className="text-xs text-[var(--text-2)] leading-relaxed">{t('manual.result.obdUpsellBody')}</p>
+            <Card className="bg-[var(--surface-2)]">
+              <div className="space-y-3">
+                <div className="flex items-start gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <Icon name="bluetooth" size={18} />
+                  </span>
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-sm font-bold text-[var(--text)]">{t('manual.result.obdUpsellTitle')}</h3>
+                    <p className="text-xs text-[var(--text-2)] leading-relaxed">{t('manual.result.obdUpsellBody')}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button type="button" onClick={onStartObd} className="btn-base btn-primary !min-h-[38px] !px-3.5 text-xs">
+                    <Icon name="bluetooth" size={14} />
+                    <span>{t('hero.startScan')}</span>
+                  </button>
+                  {shopEnabled && onOpenShop && (
+                    <button type="button" onClick={onOpenShop} className="btn-base btn-secondary !min-h-[38px] !px-3.5 text-xs">
+                      <Icon name="bag" size={14} />
+                      <span>{t('nav.shop')}</span>
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button type="button" onClick={onStartObd} className="btn-base btn-primary !min-h-[38px] !px-3.5 text-xs">
-                  <Icon name="bluetooth" size={14} />
-                  <span>{t('hero.startScan')}</span>
-                </button>
-                {shopEnabled && onOpenShop && (
-                  <button type="button" onClick={onOpenShop} className="btn-base btn-secondary !min-h-[38px] !px-3.5 text-xs">
-                    <Icon name="bag" size={14} />
-                    <span>{t('nav.shop')}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </Card>
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Inline Sign In / Register Modal for Multi-Session & Media Gating */}
       {authOpen && (

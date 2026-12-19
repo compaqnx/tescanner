@@ -60,12 +60,12 @@ export function PreparePanel({
   const detailsRef = useRef<HTMLDivElement | null>(null);
   const continueRef = useRef<HTMLDivElement | null>(null);
 
-  // Collapsed by default on mobile or squeezed desktop windows (< 1024px); expanded on desktop.
+  // Collapsed by default on mobile or squeezed desktop windows (< 1024px) unless incompatible; expanded on desktop.
   const [checklistOpen, setChecklistOpen] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches,
   );
   const [compatOpen, setCompatOpen] = useState<boolean>(() =>
-    typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches,
+    typeof window === 'undefined' ? true : !window.matchMedia('(max-width: 1023px)').matches || !usable,
   );
 
   useEffect(() => {
@@ -73,11 +73,11 @@ export function PreparePanel({
     const mq = window.matchMedia('(max-width: 1023px)');
     const onChange = (event: MediaQueryListEvent) => {
       setChecklistOpen(!event.matches);
-      setCompatOpen(!event.matches);
+      setCompatOpen(!event.matches || !usable);
     };
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
+  }, [usable]);
 
   // After a vehicle is picked, bring its details and the Continue button into view.
   const choose = (next: ProfileId | 'auto') => {
@@ -127,85 +127,89 @@ export function PreparePanel({
           </div>
         </Card>
 
-        <Card
-          title={t('compat.title')}
-          subtitle={!compatOpen ? t(usable ? 'compat.verdictReady' : 'compat.verdictIssue') : undefined}
-          icon="globe"
-          collapsed={!compatOpen}
-          actions={
-            <div className="flex items-center gap-2">
-              {!compatOpen && (
-                <span
-                  data-testid="compat-verdict-icon"
-                  data-verdict={usable ? 'ready' : 'issue'}
-                  title={t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-[6px] border ${
-                    usable
-                      ? 'border-[color-mix(in_srgb,var(--good)_35%,transparent)] bg-[var(--good-soft)] text-[var(--good)]'
-                      : 'border-[color-mix(in_srgb,var(--bad)_35%,transparent)] bg-[var(--bad-soft)] text-[var(--bad)]'
-                  }`}
+        <div className={usable ? 'hidden lg:block' : ''}>
+          <Card
+            title={t('compat.title')}
+            subtitle={!compatOpen ? t(usable ? 'compat.verdictReady' : 'compat.verdictIssue') : undefined}
+            icon="globe"
+            collapsed={!compatOpen}
+            actions={
+              <div className="flex items-center gap-2">
+                {!compatOpen && (
+                  <span
+                    data-testid="compat-verdict-icon"
+                    data-verdict={usable ? 'ready' : 'issue'}
+                    title={t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-[6px] border ${
+                      usable
+                        ? 'border-[color-mix(in_srgb,var(--good)_35%,transparent)] bg-[var(--good-soft)] text-[var(--good)]'
+                        : 'border-[color-mix(in_srgb,var(--bad)_35%,transparent)] bg-[var(--bad-soft)] text-[var(--bad)]'
+                    }`}
+                  >
+                    <Icon name={usable ? 'check' : 'alert'} size={15} />
+                    <span className="sr-only">{t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={compatOpen}
+                  aria-controls="prepare-compat-body"
+                  aria-label={t('compat.toggleLabel')}
+                  onClick={() => setCompatOpen((v) => !v)}
+                  className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] transition-colors"
                 >
-                  <Icon name={usable ? 'check' : 'alert'} size={15} />
-                  <span className="sr-only">{t(usable ? 'compat.verdictReady' : 'compat.verdictIssue')}</span>
-                </span>
+                  <span>{t(compatOpen ? 'common.hide' : 'common.show')}</span>
+                  <Icon name="chevronDown" size={14} className={`transition-transform duration-150 ${compatOpen ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            }
+          >
+            <div id="prepare-compat-body">
+              <ul className="divide-y divide-[var(--border)]">
+                {(
+                  [
+                    ['compat.secure', compat.secure],
+                    ['compat.bluetooth', compat.bluetooth],
+                    ['compat.serial', compat.serial],
+                    ['compat.wakeLock', compat.wakeLock],
+                  ] as Array<[MessageKey, boolean]>
+                ).map(([key, ok]) => (
+                  <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+                    <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
+                    <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
+                  </li>
+                ))}
+              </ul>
+
+              {!usable && (
+                <Banner kind="warn" icon="alert" className="mt-4">
+                  {compat.ios ? t('compat.ios') : t('compat.unsupported')}
+                </Banner>
               )}
-              <button
-                type="button"
-                aria-expanded={compatOpen}
-                aria-controls="prepare-compat-body"
-                aria-label={t('compat.toggleLabel')}
-                onClick={() => setCompatOpen((v) => !v)}
-                className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] transition-colors"
-              >
-                <span>{t(compatOpen ? 'common.hide' : 'common.show')}</span>
-                <Icon name="chevronDown" size={14} className={`transition-transform duration-150 ${compatOpen ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
-          }
-        >
-          <div id="prepare-compat-body">
-            <ul className="divide-y divide-[var(--border)]">
-              {(
-                [
-                  ['compat.secure', compat.secure],
-                  ['compat.bluetooth', compat.bluetooth],
-                  ['compat.serial', compat.serial],
-                  ['compat.wakeLock', compat.wakeLock],
-                ] as Array<[MessageKey, boolean]>
-              ).map(([key, ok]) => (
-                <li key={key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
-                  <span className={ok ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{t(key)}</span>
-                  <StatusText tone={ok ? 'good' : 'unknown'}>{t(ok ? 'common.yes' : 'common.no')}</StatusText>
-                </li>
-              ))}
-            </ul>
-
-            {!usable && (
-              <Banner kind="warn" icon="alert" className="mt-4">
-                {compat.ios ? t('compat.ios') : t('compat.unsupported')}
-              </Banner>
-            )}
-          </div>
-        </Card>
-
-        {manualEstimateEnabled && onOpenManualEstimate && (
-          <Card title={t('prepare.noObdTitle')} icon="calculator" className="bg-[var(--surface-2)]">
-            <div className="space-y-3">
-              <p className="text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">{t('prepare.noObdBody')}</p>
-              <button
-                type="button"
-                onClick={onOpenManualEstimate}
-                className="btn-base btn-secondary w-full sm:w-auto !min-h-[40px] text-xs"
-              >
-                <Icon name="calculator" size={14} />
-                <span>{t('prepare.noObdAction')}</span>
-                <Icon name="arrowRight" size={13} />
-              </button>
             </div>
           </Card>
-        )}
+        </div>
 
-        <HardwareGuide mode="compact" shopEnabled={shopEnabled} onOpenShop={onOpenShop} />
+        <div className="hidden lg:block space-y-6">
+          {manualEstimateEnabled && onOpenManualEstimate && (
+            <Card title={t('prepare.noObdTitle')} icon="calculator" className="bg-[var(--surface-2)]">
+              <div className="space-y-3">
+                <p className="text-xs sm:text-sm text-[var(--text-2)] leading-relaxed">{t('prepare.noObdBody')}</p>
+                <button
+                  type="button"
+                  onClick={onOpenManualEstimate}
+                  className="btn-base btn-secondary w-full sm:w-auto !min-h-[40px] text-xs"
+                >
+                  <Icon name="calculator" size={14} />
+                  <span>{t('prepare.noObdAction')}</span>
+                  <Icon name="arrowRight" size={13} />
+                </button>
+              </div>
+            </Card>
+          )}
+
+          <HardwareGuide mode="compact" shopEnabled={shopEnabled} onOpenShop={onOpenShop} />
+        </div>
       </div>
 
       {/* Right column: Vehicle profile & pack configuration */}
